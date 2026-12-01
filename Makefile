@@ -3,7 +3,7 @@
 GIT_HASH := $(shell git rev-parse HEAD)
 
 define green_print
-	@echo "\033[32m$1\033[0m"
+	@printf '\033[32m%s\033[0m\n' $1
 endef
 
 help:
