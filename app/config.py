@@ -1,3 +1,4 @@
+from enum import StrEnum
 from functools import lru_cache
 from typing import Literal, Self
 
@@ -7,8 +8,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEFAULT_JWT_SECRET_KEY = "unsafe-dev-only-secret-change-me-in-prod"
 
 
+class Env(StrEnum):
+    TEST = "test"
+    DEV = "dev"
+    PROD = "prod"
+
+
 class Settings(BaseSettings):
-    ENV: Literal["test", "dev", "prod"] = "dev"
+    ENV: Env = Env.DEV
     LOG_LEVEL: Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"] = "INFO"
     DB_URL: PostgresDsn
     APP_DEBUG: bool = True
@@ -24,7 +31,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def check_prod_secrets(self) -> Self:
         if (
-            self.ENV == "prod"
+            self.ENV == Env.PROD
             and self.JWT_SECRET_KEY.get_secret_value() == DEFAULT_JWT_SECRET_KEY
         ):
             raise ValueError("JWT_SECRET_KEY must be set in prod")

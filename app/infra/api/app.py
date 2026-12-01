@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-from app.config import Settings
+from app.config import Env, Settings
 from app.infra.api.extensions import validation_exception_handler
 from app.infra.api.lifespan import lifespan
 from app.infra.api.routers import root, v1
@@ -34,7 +34,7 @@ def register_extensions(app: FastAPI) -> FastAPI:
 
 
 def register_telemetry(app: FastAPI, settings: Settings) -> FastAPI:
-    configure_logging(settings.LOG_LEVEL, json_logs=settings.ENV == "prod")
+    configure_logging(settings.LOG_LEVEL, json_logs=settings.ENV == Env.PROD)
     configure_tracing(settings.APP_TITLE, settings.OTEL_EXPORTER_OTLP_ENDPOINT)
     FastAPIInstrumentor.instrument_app(app, excluded_urls="health-check")
     return app
