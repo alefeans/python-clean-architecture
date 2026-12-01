@@ -25,8 +25,8 @@ def get_update_user_usecase(uow: UnitOfWork) -> UpdateUserUsecase:
     return UpdateUserUsecase(uow)
 
 
-def get_delete_user_usecase(repo: Repo) -> DeleteUserUsecase:
-    return DeleteUserUsecase(repo)
+def get_delete_user_usecase(uow: UnitOfWork) -> DeleteUserUsecase:
+    return DeleteUserUsecase(uow)
 
 
 def get_authenticate_user_usecase(repo: Repo, hasher: Hasher) -> AuthenticateUserUsecase:
