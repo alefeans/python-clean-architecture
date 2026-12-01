@@ -1,4 +1,3 @@
-from typing import Optional
 from uuid import uuid4
 
 from sqlmodel import select
@@ -31,7 +30,7 @@ class UserRepo:
         self.session.add(db_user)
         return UserResponse(id=str(user.id), name=user.name, email=user.email.value)
 
-    async def get_by_email(self, email: Email) -> Optional[User]:
+    async def get_by_email(self, email: Email) -> User | None:
         """Get user by email address."""
         result = await self.session.exec(select(DBUser).where(DBUser.email == email.value))
         db_user = result.first()
@@ -55,7 +54,7 @@ class UserRepo:
         )
         self.session.add(db_user)
 
-    async def get_by_id(self, _id: ID) -> Optional[User]:
+    async def get_by_id(self, _id: ID) -> User | None:
         """Get user by ID."""
         db_user = await self.session.get(DBUser, _id.value)
         if not db_user:
@@ -76,7 +75,7 @@ class UserRepo:
         await self.session.delete(db_user)
         return True
 
-    async def update(self, user: User) -> Optional[User]:
+    async def update(self, user: User) -> User | None:
         """Update existing user."""
         to_update = await self.session.get(DBUser, user.id.value)
         if not to_update:

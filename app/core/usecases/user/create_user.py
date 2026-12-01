@@ -34,12 +34,12 @@ class CreateUserUsecase:
         try:
             email, password = Email(dto.email), Password(dto.password)
         except (InvalidEmailError, InvalidPasswordError) as e:
-            logger.warning(f"Invalid user: {e}")
+            logger.warning("user_invalid", error=str(e))
             raise InvalidUserError(str(e))
 
         async with self.uow:
             if await self.uow.user_repo.get_by_email(email):
-                logger.warning(f"User with email {email.value} already exists")
+                logger.warning("user_already_exists", email=email.value)
                 raise UserAlreadyExistsError(f"User with email {email.value} already exists")
 
             hashed_password = self.hasher.hash(password.value)

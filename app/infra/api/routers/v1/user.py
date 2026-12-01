@@ -4,12 +4,18 @@ from fastapi import APIRouter, HTTPException
 
 from app.core.dtos.user import CreateUserRequest, UpdateUser, UserResponse
 from app.core.exceptions import InvalidUserError, UserAlreadyExistsError, UserNotFoundError
-from app.core.value_objects.id import InvalidIDError
 from app.core.value_objects.email import InvalidEmailError
+from app.core.value_objects.id import InvalidIDError
 from app.infra.api.dependencies.usecases.user import (
     CreateUser as CreateUserUsecase,
+)
+from app.infra.api.dependencies.usecases.user import (
     DeleteUser as DeleteUserUsecase,
+)
+from app.infra.api.dependencies.usecases.user import (
     GetUser as GetUserUsecase,
+)
+from app.infra.api.dependencies.usecases.user import (
     UpdateUser as UpdateUserUsecase,
 )
 

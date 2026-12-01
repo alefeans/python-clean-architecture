@@ -1,44 +1,26 @@
 # Development Dockerfile with dev dependencies and hot reload
-FROM python:3.12-slim
+FROM python:3.15-slim
 
-# Set environment variables for Poetry
-ENV POETRY_NO_INTERACTION=1 \
-    POETRY_VENV_IN_PROJECT=1 \
-    POETRY_CACHE_DIR=/tmp/poetry_cache \
-    POETRY_HOME="/opt/poetry" \
-    POETRY_VERSION=1.8.3 \
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /bin/
+
+ENV UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    # Keep the venv outside /app so the source bind mount does not hide it
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    curl \
-    libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install Poetry
-RUN pip install poetry==$POETRY_VERSION
-
-# Set working directory
 WORKDIR /app
 
-# Copy Poetry configuration files first (for better caching)
-COPY pyproject.toml poetry.lock ./
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project
 
-# Configure Poetry and install dependencies
-RUN poetry config virtualenvs.create false \
-    && poetry install --no-root \
-    && rm -rf $POETRY_CACHE_DIR
-
-# Copy application code
 COPY . .
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked
 
-# Install the application in editable mode
-RUN pip install -e . --no-deps
-
-# Expose port
 EXPOSE 8080
 
-# Run the application with hot reload for development
-CMD ["python", "-m", "app"]
+CMD ["fastapi", "dev", "--host", "0.0.0.0", "--port", "8080"]

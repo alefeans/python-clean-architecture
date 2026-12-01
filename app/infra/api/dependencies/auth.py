@@ -18,7 +18,7 @@ CredentialsException = HTTPException(
 def get_token_provider() -> JWTProvider:
     settings = get_settings()
     return JWTProvider(
-        settings.JWT_SECRET_KEY,
+        settings.JWT_SECRET_KEY.get_secret_value(),
         settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
         settings.JWT_ALGORITHM,
     )

@@ -49,7 +49,7 @@ class UpdateUserUsecase:
             if not updated_user:
                 raise UserNotFoundError(f"User with ID {user_id} not found")
 
-            logger.info(f"User {user_id} updated successfully")
+            logger.info("user_updated", user_id=user_id)
             return UserResponse(
                 id=str(updated_user.id),
                 name=updated_user.name,

@@ -21,7 +21,9 @@ app/
 │   ├── auth/                # JWT authentication
 │   └── security/            # Password hashing
 ├── config.py                # Application configuration
-└── logger.py                # Centralized logging
+├── logger.py                # Structured logging (structlog)
+├── telemetry.py             # OpenTelemetry tracing
+└── main.py                  # ASGI entrypoint (`fastapi dev` / `fastapi run`)
 ```
 
 ### Q: What are Value Objects and why use them?
@@ -66,6 +68,7 @@ Ports are interfaces that define what the domain needs from infrastructure, enab
 class UserRepo(Protocol):
     async def save(self, user: User) -> None: ...
     async def get_by_email(self, email: Email) -> Optional[User]: ...
+
 
 class UserUnitOfWork(UnitOfWork, Protocol):
     user_repo: UserRepo
@@ -159,9 +162,10 @@ FastAPI's `Depends` system manages dependencies:
 CreateUserUsecase = Annotated[
     CreateUserUsecaseClass,
     Depends(
-        lambda uow=Depends(get_user_uow), hasher=Depends(get_hasher):
-        CreateUserUsecaseClass(uow, hasher)
-    )
+        lambda uow=Depends(get_user_uow), hasher=Depends(get_hasher): CreateUserUsecaseClass(
+            uow, hasher
+        )
+    ),
 ]
 ```
 
@@ -169,7 +173,7 @@ CreateUserUsecase = Annotated[
 
 Automated code quality checks before each commit:
 - Formatting with Ruff
-- Type checking with MyPy
+- Type checking with ty
 - File validation (YAML, JSON, TOML)
 
 Install with `make pre-commit-install`, bypass with `git commit --no-verify` when needed.
@@ -181,8 +185,8 @@ Pydantic Settings provides type-safe configuration with validation:
 ```python
 class Settings(BaseSettings):
     ENV: Literal["test", "dev", "prod"] = "dev"
-    DB_URL: str  # Required, validated
-    JWT_SECRET_KEY: str
+    DB_URL: PostgresDsn  # Required, validated
+    JWT_SECRET_KEY: SecretStr  # must be overridden when ENV=prod
 
     model_config = SettingsConfigDict(env_file=".env")
 ```

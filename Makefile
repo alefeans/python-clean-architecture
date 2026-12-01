@@ -3,7 +3,7 @@
 GIT_HASH := $(shell git rev-parse HEAD)
 
 define green_print
-	@echo "\033[32m$1\033[0m"
+	@printf '\033[32m%s\033[0m\n' $1
 endef
 
 help:
@@ -15,56 +15,55 @@ help:
 
 deps: ## Install dependencies
 	$(call green_print, "Installing dependencies...")
-	poetry install
+	uv sync
 
 fmt: ## Format all Python code
 	$(call green_print, "Formatting all Python code...")
-	ruff format app tests/
+	uv run ruff format app tests/
 
 lint: ## Run linting checks
 	$(call green_print, "Running linting checks...")
-	ruff check app tests/
+	uv run ruff check app tests/
 
-staticcheck: ## Run mypy for static analysis
-	$(call green_print, "Running mypy...")
-	mypy app/
+staticcheck: ## Run ty for static analysis
+	$(call green_print, "Running ty...")
+	uv run ty check
 
 unit-tests: ## Run unit tests
 	$(call green_print, "Running unit tests...")
-	pytest tests/unit/ -v
+	uv run pytest tests/unit/ -v
 
 integration-tests: ## Run integration tests
 	$(call green_print, "Running integration tests...")
-	pytest tests/integration/ -v
+	uv run pytest tests/integration/ -v
 
 all-tests: ## Run all tests
 	$(call green_print, "Running all tests...")
-	pytest tests/ -v
+	uv run pytest tests/ -v
 
 watch-tests: ## Run watch mode for all tests
 	$(call green_print, "Running tests in watch mode...")
-	pytest-watch tests/ -- -v
+	uv run ptw --now --clear $(CURDIR) tests/ -v
 
 watch-unit-tests: ## Run watch mode for unit tests
 	$(call green_print, "Running unit tests in watch mode...")
-	pytest-watch tests/unit/ -- -v
+	uv run ptw --now --clear $(CURDIR) tests/unit/ -v
 
 watch-integration-tests: ## Run watch mode for integration tests
 	$(call green_print, "Running integration tests in watch mode...")
-	pytest-watch tests/integration/ -- -v
+	uv run ptw --now --clear $(CURDIR) tests/integration/ -v
 
 coverage: ## Run tests with coverage report
 	$(call green_print, "Running tests with coverage...")
-	pytest tests/ --cov=app --cov-report=html --cov-report=term-missing -v
+	uv run pytest tests/ --cov=app --cov-report=html --cov-report=term-missing -v
 
 pre-commit-install: ## Install pre-commit hooks
 	$(call green_print, "Installing pre-commit hooks...")
-	@which pre-commit > /dev/null 2>&1 && pre-commit install || python3 -m pre_commit install
-	@which pre-commit > /dev/null 2>&1 && pre-commit install --hook-type commit-msg || python3 -m pre_commit install --hook-type commit-msg
+	uv run prek install --hook-type pre-commit --hook-type commit-msg
 
 pre-commit-run: ## Run pre-commit hooks on all files
 	$(call green_print, "Running pre-commit hooks...")
-	@which pre-commit > /dev/null 2>&1 && pre-commit run --all-files || python3 -m pre_commit run --all-files
+	uv run prek run --all-files
 
 commit-check: pre-commit-run ## Run pre-commit style checks
 	$(call green_print, "Running commit checks...")
@@ -82,7 +81,7 @@ verify: deps lint staticcheck all-tests ## Verify the project by running tests a
 
 start: ## Start the application
 	$(call green_print, "Starting application...")
-	poetry run python -m app
+	uv run fastapi dev --port 8080
 
 docker-build: ## Build Docker images
 	$(call green_print, "Building Docker images...")

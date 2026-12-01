@@ -143,24 +143,25 @@ async def test_if_returns_none_when_getting_nonexisting_user(mock_user_repo):
     mock_user_repo.get_by_id.assert_called_once()
 
 
-async def test_if_returns_false_when_deleting_nonexisting_user(mock_user_repo):
+async def test_if_returns_false_when_deleting_nonexisting_user(mock_user_uow, mock_user_repo):
     mock_user_repo.delete.return_value = False
 
-    use_case = DeleteUserUsecase(user_repo=mock_user_repo)
+    use_case = DeleteUserUsecase(uow=mock_user_uow)
     result = await use_case.execute(str(uuid4()))
 
     assert result is False
     mock_user_repo.delete.assert_called_once()
 
 
-async def test_if_returns_true_when_deleting_existing_user(mock_user_repo):
+async def test_if_returns_true_when_deleting_existing_user(mock_user_uow, mock_user_repo):
     mock_user_repo.delete.return_value = True
 
-    use_case = DeleteUserUsecase(user_repo=mock_user_repo)
+    use_case = DeleteUserUsecase(uow=mock_user_uow)
     result = await use_case.execute(str(uuid4()))
 
     assert result is True
     mock_user_repo.delete.assert_called_once()
+    mock_user_uow.__aexit__.assert_awaited_once()
 
 
 async def test_if_updates_user_name(mock_user_uow, mock_user):

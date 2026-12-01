@@ -80,6 +80,7 @@ async def test_delete_user_successfully(client, user_route, create_user_payload)
     delete_response = await client.delete(f"{user_route}/{_id}")
 
     assert delete_response.status_code == 204
+    assert (await client.get(f"{user_route}/{_id}")).status_code == 404
 
 
 async def test_patch_user_not_found(client, user_route, update_user_payload):
