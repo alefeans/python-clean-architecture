@@ -28,5 +28,5 @@ class DeleteUserUsecase:
         async with self.uow:
             result = await self.uow.user_repo.delete(id_value)
         if result:
-            logger.info(f"User {user_id} deleted successfully")
+            logger.info("user_deleted", user_id=user_id)
         return result

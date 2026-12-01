@@ -6,8 +6,8 @@ class BaseUnitOfWork(UnitOfWork):
     def __init__(self, session: DBSession) -> None:
         self.session = session
 
-    async def __aexit__(self, *args):
-        await super().__aexit__(*args)
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        await super().__aexit__(exc_type, exc_val, exc_tb)
         await self.session.close()
 
     async def commit(self):

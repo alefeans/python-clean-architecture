@@ -43,7 +43,15 @@ services:
     # Production app (optimized image)
     app:
         <<: *base
-        command: /bin/sh -c "alembic upgrade head && python -m app"
+        command: /bin/sh -c "alembic upgrade head && fastapi run --port 8080"
+        environment:
+          <<: *env
+          OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"
+        depends_on:
+          pg-db:
+            condition: service_healthy
+          jaeger:
+            condition: service_started
         ports:
           - "8080:8080"
         networks:
@@ -52,7 +60,15 @@ services:
     # Development app (with hot reload)
     app-dev:
         <<: *dev-base
-        command: /bin/sh -c "alembic upgrade head && python -m app"
+        command: /bin/sh -c "alembic upgrade head && fastapi dev --host 0.0.0.0 --port 8080"
+        environment:
+          <<: *env
+          OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"
+        depends_on:
+          pg-db:
+            condition: service_healthy
+          jaeger:
+            condition: service_started
         ports:
           - "8080:8080"
         networks:
@@ -65,51 +81,51 @@ services:
         environment:
           <<: *env
           ENV: "test"
-          DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
+          TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
 
     # Watch mode services (use dev image for fast feedback)
     watch:
         <<: *dev-base
-        command: /bin/sh -c "ptw -w -c tests/"
+        command: /bin/sh -c "ptw --now --clear /app tests/"
         environment:
           <<: *env
           ENV: "test"
-          DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
+          TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
 
     watch-unit:
         <<: *dev-base
-        command: /bin/sh -c "ptw -w -c tests/unit/"
+        command: /bin/sh -c "ptw --now --clear /app tests/unit/"
         environment:
           <<: *env
           ENV: "test"
-          DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
+          TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
 
     watch-integration:
         <<: *dev-base
-        command: /bin/sh -c "ptw -w -c tests/integration/"
+        command: /bin/sh -c "ptw --now --clear /app tests/integration/"
         environment:
           <<: *env
           ENV: "test"
-          DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
+          TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
 
     pg-db:
         hostname: pg-db
-        image: postgres:15.2-alpine
+        image: postgres:18.7-alpine
         environment:
           POSTGRES_PASSWORD: "passwd"
         ports:
           - "5432:5432"
         volumes:
           - ./scripts/pg:/docker-entrypoint-initdb.d
-          - pg-db-data:/var/lib/postgresql/data
+          - pg-db-data:/var/lib/postgresql
         networks:
           - pg-network
         healthcheck:
@@ -117,6 +133,14 @@ services:
           interval: 5s
           timeout: 3s
           retries: 5
+
+    jaeger:
+        hostname: jaeger
+        image: jaegertracing/jaeger:2.23.0
+        ports:
+          - "16686:16686"
+        networks:
+          - pg-network
 
     pg-admin:
         hostname: pg-admin

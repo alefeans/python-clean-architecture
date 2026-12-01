@@ -3,7 +3,7 @@ import pytest
 from app.core.entities.user import User
 from app.core.value_objects.email import Email, InvalidEmailError
 from app.core.value_objects.id import ID
-from app.core.value_objects.password import Password, InvalidPasswordError
+from app.core.value_objects.password import InvalidPasswordError, Password
 
 
 @pytest.fixture

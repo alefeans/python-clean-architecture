@@ -10,7 +10,7 @@ from app.core.usecases.user import (
     UpdateUserUsecase,
 )
 from app.infra.api.dependencies.crypto import Hasher
-from app.infra.api.dependencies.user import UnitOfWork, Repo
+from app.infra.api.dependencies.user import Repo, UnitOfWork
 
 
 def get_create_user_usecase(uow: UnitOfWork, hasher: Hasher) -> CreateUserUsecase:

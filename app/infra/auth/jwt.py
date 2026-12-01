@@ -1,7 +1,7 @@
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from jose import JWTError, jwt
+import jwt
 
 from app.core.dtos.auth import TokenResponse
 
@@ -17,17 +17,17 @@ class JWTProvider:
         self.expire_minutes = expire_minutes
         self.algorithm = algorithm
 
-    def decode(self, token: str) -> Dict[str, Any]:
+    def decode(self, token: str) -> dict[str, Any]:
         try:
-            claims: Dict[str, Any] = self._jwt.decode(
+            claims: dict[str, Any] = self._jwt.decode(
                 token, self.secret_key, algorithms=[self.algorithm]
             )
             return claims
-        except JWTError:
+        except jwt.InvalidTokenError:
             raise InvalidToken
 
-    def create_access_token(self, data: Dict[str, Any]) -> TokenResponse:
-        expire = datetime.now(timezone.utc) + timedelta(minutes=self.expire_minutes)
+    def create_access_token(self, data: dict[str, Any]) -> TokenResponse:
+        expire = datetime.now(UTC) + timedelta(minutes=self.expire_minutes)
         to_encode = {**data.copy(), "exp": expire}
         access_token = jwt.encode(to_encode, self.secret_key, algorithm=self.algorithm)
         return TokenResponse(expire.timestamp(), access_token)

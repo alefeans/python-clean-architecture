@@ -1,6 +1,6 @@
 import pytest
 
-from app.core.value_objects.password import Password, InvalidPasswordError
+from app.core.value_objects.password import InvalidPasswordError, Password
 
 
 def test_valid_password():

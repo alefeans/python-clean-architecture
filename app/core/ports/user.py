@@ -1,8 +1,8 @@
-from typing import Optional, Protocol
+from typing import Protocol
 
 from app.core.entities.user import User
-from app.core.value_objects.email import Email
 from app.core.ports.unit_of_work import UnitOfWork
+from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
 
 
@@ -17,7 +17,7 @@ class UserRepo(Protocol):
         """
         ...
 
-    async def get_by_id(self, _id: ID) -> Optional[User]:
+    async def get_by_id(self, _id: ID) -> User | None:
         """Get a user by ID.
 
         Args:
@@ -28,7 +28,7 @@ class UserRepo(Protocol):
         """
         ...
 
-    async def get_by_email(self, email: Email) -> Optional[User]:
+    async def get_by_email(self, email: Email) -> User | None:
         """Get a user by email.
 
         Args:
@@ -50,7 +50,7 @@ class UserRepo(Protocol):
         """
         ...
 
-    async def update(self, user: User) -> Optional[User]:
+    async def update(self, user: User) -> User | None:
         """Update an existing user.
 
         Args:

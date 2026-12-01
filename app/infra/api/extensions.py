@@ -1,5 +1,3 @@
-from typing import Dict
-
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -9,7 +7,7 @@ def adapt_type_error(message: str) -> str:
     return message[message.index("missing") :].replace("positional argument", "field")
 
 
-def adapt_message(error: Dict[str, str]) -> str:
+def adapt_message(error: dict[str, str]) -> str:
     msg = error.get("msg", "")
     if msg and error.get("type") == "type_error":
         return adapt_type_error(msg)
