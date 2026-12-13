@@ -250,3 +250,61 @@ async def test_concurrent_recovery(outage, app, client, auth, broker, reader, se
         message = await publish(app, client, auth)
         assert (await client.get("/health-check/kafka")).status_code == 200
         await assert_delivery(reader, settings, outage, message)
+
+
+@pytest.fixture
+def unavailable_broker(settings):
+    settings.KAFKA_BOOTSTRAP_SERVERS = "127.0.0.1:1"
+
+
+async def test_register_offline_then_relay_to_user_topic(
+    unavailable_broker, settings, app, client, broker, reader, monkeypatch
+):
+    from sqlmodel import select
+
+    from app.core.exceptions import PublicationError
+    from app.infra import outbox
+    from app.infra.db.models.outbox import OutboxEvent
+
+    async def queued():
+        async with app.state.sessionmaker() as session:
+            return (await session.exec(select(OutboxEvent))).all()
+
+    async with asyncio.timeout(30):
+        assert (await client.get("/health-check/kafka")).status_code == 503
+        user = {"name": "Ada", "email": "ada@example.com", "password": "sample-pass"}
+        response = await client.post("/api/v1/users", json=user)
+        assert response.status_code == 201
+        [row] = await queued()
+
+        settings.KAFKA_BOOTSTRAP_SERVERS = broker
+        settings.KAFKA_USER_TOPIC = f"users-{uuid4()}"
+        # Simulate a transient send failure before the first real broker acknowledgement.
+        publish = outbox.KafkaPublisher.publish
+        attempts = []
+
+        async def fail_once(publisher, event):
+            attempts.append(event.id)
+            if len(attempts) == 1:
+                raise PublicationError
+            await publish(publisher, event)
+
+        monkeypatch.setattr(outbox.KafkaPublisher, "publish", fail_once)
+        monkeypatch.setattr(outbox, "RETRY_SECONDS", 0.01)
+        async with asyncio.TaskGroup() as tasks:
+            relay = tasks.create_task(outbox.run(settings))
+            while await queued():
+                await asyncio.sleep(0.05)
+            relay.cancel()
+
+        assert attempts == [row.id, row.id]
+        partition = TopicPartition(settings.KAFKA_USER_TOPIC, 0)
+        reader.assign([partition])
+        await reader.seek_to_beginning(partition)
+        record = await reader.getone()
+        assert json.loads(record.value) == {
+            "id": str(row.id),
+            "event_type": "user.created",
+            "version": 1,
+            "payload": {"user_id": response.json()["id"]},
+        }

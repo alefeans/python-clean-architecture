@@ -72,22 +72,35 @@ class UserRepo(Protocol):
 
 class UserUnitOfWork(UnitOfWork, Protocol):
     user_repo: UserRepo
+
+    def enqueue(self, event: Event[UserCreated]) -> None: ...
 ```
 
 The domain defines the interface, infrastructure implements it.
 
 ### Q: When should I use Unit of Work pattern?
 
-Use UoW when you need to coordinate multiple repository operations in a single transaction:
+Use a unit of work when writes need to succeed or fail together.
+[CreateUserUsecase](../app/core/usecases/user/create_user.py) stages both
+writes inside `async with self.uow`. The context manager commits on success
+and rolls back on failure. A lookup only needs a repository.
 
-```python
-async with uow:
-    user = await uow.user_repo.get_by_id(user_id)
-    # Multiple operations...
-    await uow.commit()  # All succeed or all fail
-```
+### Q: How does the transactional outbox work?
 
-For single operations, use the repository directly (see `DeleteUserUsecase`).
+1. Registration inserts a user and a row in `outbox_events`. The event carries
+   a stable UUID, type `user.created`, version 1 and only `user_id` in its payload.
+2. The [relay](../app/infra/outbox.py) locks one pending row with
+   `FOR UPDATE SKIP LOCKED`. Other replicas can work on different rows.
+3. The relay holds the lock through a bounded Kafka send and deletes the row
+   after acknowledgement. A failure rolls back the transaction before retry.
+
+Delivery is at least once. A crash after acknowledgement but before commit can
+repeat the same event. Consumers should deduplicate by event ID. Concurrent
+relays can publish out of order. Monitor the row count and oldest `created_at`
+during outages. Stop new writes and drain the table before downgrading.
+
+For a local run, apply `uv run alembic upgrade head` and start
+`uv run python -m app.infra.outbox` with the API's database and broker settings.
 
 ## Implementation Details
 

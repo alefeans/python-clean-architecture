@@ -66,6 +66,12 @@ async def test_create_user_success(use_case, valid_dto, mock_uow, mock_hasher):
     mock_hasher.hash.assert_called_once_with("validpassword123")
     mock_uow.user_repo.save.assert_called_once()
 
+    mock_uow.enqueue.assert_called_once()
+    event = mock_uow.enqueue.call_args.args[0]
+    assert event.id != uuid.UUID(result.id)
+    assert (event.event_type, event.version) == ("user.created", 1)
+    assert event.payload.user_id == result.id
+
     # Verify the saved user has correct attributes
     saved_user = mock_uow.user_repo.save.call_args[0][0]
     assert isinstance(saved_user, User)
@@ -111,6 +117,7 @@ async def test_create_user_already_exists(use_case, valid_dto, mock_uow):
         await use_case.execute(valid_dto)
 
     mock_uow.user_repo.save.assert_not_called()
+    mock_uow.enqueue.assert_not_called()
 
 
 async def test_create_user_empty_name(use_case):

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
-from app.core.dtos.user import CreateUserRequest, UserResponse
+from app.core.dtos.event import Event
+from app.core.dtos.user import CreateUserRequest, UserCreated, UserResponse
 from app.core.entities.user import User
 from app.core.exceptions import InvalidUserError, UserAlreadyExistsError
 from app.core.ports.crypto import Hasher
@@ -51,4 +52,12 @@ class CreateUserUsecase:
             )
 
             await self.uow.user_repo.save(user)
+            self.uow.enqueue(
+                Event(
+                    id=ID.generate().value,
+                    event_type="user.created",
+                    version=1,
+                    payload=UserCreated(user_id=str(user.id)),
+                )
+            )
             return UserResponse(id=str(user.id), name=user.name, email=user.email.value)
