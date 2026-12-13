@@ -1,11 +1,23 @@
+import re
 from enum import StrEnum
 from functools import lru_cache
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import PostgresDsn, SecretStr, model_validator
+from pydantic import AfterValidator, HttpUrl, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET_KEY = "unsafe-dev-only-secret-change-me-in-prod"
+
+
+DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+
+
+def validate_origin(value: str) -> str:
+    host = rf"(?:\*\.)?{DNS_LABEL}(?:\.{DNS_LABEL})*|\[[a-f0-9:.-]+\]"
+    if not re.fullmatch(rf"https?://(?:{host})(?::[0-9]+)?", value.lower()):
+        raise ValueError("Expected an HTTP(S) origin with an optional leading *. subdomain")
+    # Validate IP addresses and ports, and normalize default ports like a browser.
+    return str(HttpUrl(value)).removesuffix("/")
 
 
 class Env(StrEnum):
@@ -15,6 +27,7 @@ class Env(StrEnum):
 
 
 class Settings(BaseSettings):
+    CORS_ALLOW_ORIGINS: list[Annotated[str, AfterValidator(validate_origin)]] = []
     ENV: Env = Env.DEV
     LOG_LEVEL: Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"] = "INFO"
     DB_URL: PostgresDsn
