@@ -8,5 +8,5 @@ from structlog.stdlib import BoundLogger
 class LoggingMessageRecorder:
     logger: BoundLogger
 
-    def record(self, message_id: UUID, text: str) -> None:
+    async def record(self, message_id: UUID, text: str) -> None:
         self.logger.info("message_received", id=str(message_id), text=text)

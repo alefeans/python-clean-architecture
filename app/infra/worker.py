@@ -47,7 +47,7 @@ async def consume(settings: Settings) -> None:
         await consumer.start()
         async for record in consumer:
             event = decode(record.value)
-            if event is None or not handler.execute(event):
+            if event is None or not await handler.execute(event):
                 logger.warning(
                     "invalid_message",
                     topic=record.topic,
