@@ -65,6 +65,26 @@ export JWT_SECRET_KEY="<my_super_secret_key>"
 
 If using Docker, just edit the environment variables on [docker-compose.yml](./docker-compose.yml).
 
+#### Cross-origin requests (CORS)
+
+Set `CORS_ALLOW_ORIGINS` in your environment or `.env` to a JSON array of frontend origins.
+Docker Compose reads the same setting. Restart the app or recreate its container after changes.
+Leaving the setting unset or using `[]` disables CORS in every environment.
+
+```dotenv
+CORS_ALLOW_ORIGINS='["http://localhost:3000","https://app.example.com","https://*.preview.example.com"]'
+```
+
+Use HTTP or HTTPS origins without paths or trailing slashes. The scheme and port must match.
+The wildcard above matches `https://a.preview.example.com` but excludes both
+`https://preview.example.com` and `https://a.b.preview.example.com`.
+Invalid entries, including a bare `*`, prevent startup.
+
+The policy covers all routes. Preflights allow GET, POST, PUT, PATCH, DELETE and OPTIONS,
+with `Authorization`, `Content-Type` and standard CORS-safelisted headers. Browsers can cache
+preflight results for 600 seconds. The API allows bearer tokens, disables credentialed CORS
+and exposes no additional response headers.
+
 ### Installing
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run (it installs the right Python and creates `.venv` for you):

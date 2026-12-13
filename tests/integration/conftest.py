@@ -23,7 +23,7 @@ def db_url() -> Iterator[str]:
         return
     # Docker Desktop cannot mount its host-side socket path into Ryuk; the VM path works everywhere
     os.environ.setdefault("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
-    with PostgresContainer("postgres:18.7-alpine", driver="asyncpg") as postgres:
+    with PostgresContainer("postgres:19.0-alpine", driver="asyncpg") as postgres:
         yield postgres.get_connection_url()
 
 
