@@ -164,9 +164,9 @@ sequenceDiagram
     participant Notifier as WelcomeNotifier
 
     Kafka->>Consumer: record from user-events
-    Consumer->>Consumer: decode Event[UserCreated]
+    Note over Consumer: decode Event[UserCreated]
     alt malformed or unsupported type/version
-        Consumer->>Consumer: log invalid_event
+        Note over Consumer: log invalid_event
         Consumer->>Kafka: commit offset + 1 (skip record)
     else user.created v1
         Consumer->>UC: execute(event)
@@ -234,10 +234,10 @@ sequenceDiagram
     participant JWT as JWTProvider
     participant DB as Postgres
 
-    Client->>API: POST /api/v1/auth/token (username, password)
+    Client->>API: POST /api/v1/auth/token with username and password
     API->>Auth: execute(email, password)
     Auth->>DB: get_by_email(email)
-    Auth->>Auth: hasher.verify(password, hash)
+    Note over Auth: hasher.verify(password, hash)
     alt invalid credentials
         API-->>Client: 401 Unauthorized
     else valid
@@ -245,13 +245,13 @@ sequenceDiagram
         API-->>Client: 200 access_token
     end
 
-    Client->>API: GET /api/v1/auth/me (Authorization: Bearer token)
+    Client->>API: GET /api/v1/auth/me with Bearer token
     API->>JWT: get_sub(token)
     API->>Get: execute(user_id)
     Get->>DB: get_by_id(user_id)
     alt bad token or unknown user
         API-->>Client: 401 Unauthorized
-    else
+    else valid token
         API-->>Client: 200 user
     end
 ```
