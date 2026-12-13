@@ -49,6 +49,13 @@ Benefits:
 - **Type safety**: Can't pass invalid data where valid data is expected
 - **Self-documenting**: Types communicate valid states
 
+### Q: When should I create a new value object?
+
+When you have:
+- Domain concepts with validation rules
+- Data that should be immutable
+- Primitives that appear together frequently (e.g., Money with amount and currency)
+
 ### Q: How do Entities differ from Value Objects?
 
 - **Entities**: Have unique identity (ID), can conceptually change over time
@@ -89,19 +96,114 @@ and rolls back on failure. A single read, like fetching one user, only needs a r
 
 ### Q: How does the transactional outbox work?
 
-It solves the **dual write** problem. If registration saved the user and then published to Kafka, a crash or a broker outage between the two would leave a user without its event. Writing both to Postgres in one transaction makes them succeed or fail together.
+It solves the **dual write** problem. If registration saved the user and then published to Kafka, a crash or a broker outage between the two would leave a user without its event. Writing both to Postgres in one transaction makes them succeed or fail together. The flow has three independent steps, each in its own process:
 
-```
-POST /api/v1/users ──> Postgres (users + outbox_events, one transaction)
-                              │
-                 outbox relay │ claims a row, publishes, deletes it
-                              ▼
-                     Kafka "user-events" ──> welcome consumer ──> welcome notification
+#### 1. Register
+
+[CreateUserUsecase](../app/core/usecases/user/create_user.py) saves the user and enqueues a `user.created` event in one unit of work. The API returns 201 once both rows are committed. It never talks to Kafka, so registration keeps working during a broker outage.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant API as API router
+    participant UC as CreateUserUsecase
+    participant UoW as UserUnitOfWork
+    participant DB as Postgres
+
+    Client->>API: POST /api/v1/users
+    API->>UC: execute(dto)
+    UC->>UoW: user_repo.get_by_email(email)
+    UoW->>DB: SELECT user by email
+    DB-->>UoW: row or nothing
+    UoW-->>UC: User or None
+    alt email already registered
+        UC-->>API: UserAlreadyExistsError
+        API-->>Client: 409 Conflict
+    else new email
+        UC->>UoW: user_repo.save(user)
+        UC->>UoW: outbox.enqueue(user.created)
+        UC->>UoW: commit (leaving async with)
+        UoW->>DB: INSERT user + outbox row, COMMIT
+        DB-->>UoW: committed
+        UoW-->>UC: done
+        UC-->>API: UserResponse
+        API-->>Client: 201 Created
+    end
 ```
 
-1. **Register.** [CreateUserUsecase](../app/core/usecases/user/create_user.py) calls `uow.user_repo.save(user)` and `uow.outbox.enqueue(event)` in one unit of work. The API returns 201 once both rows are committed. It never talks to Kafka, so registration keeps working during a broker outage.
-2. **Relay.** The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send. A failed send rolls back and the row is retried.
-3. **Consume.** The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py), which sends the welcome notification through the [WelcomeNotifier port](../app/core/ports/notification.py). The offset is committed only after the notification succeeds. Malformed or unsupported records are logged and skipped.
+#### 2. Relay
+
+The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Relay as outbox relay
+    participant UC as DispatchOutboxEventUsecase
+    participant DB as Postgres
+    participant Kafka
+
+    loop every poll
+        Relay->>UC: execute()
+        UC->>DB: SELECT oldest row FOR UPDATE SKIP LOCKED
+        DB-->>UC: locked row or nothing
+        alt no pending row
+            UC-->>Relay: None (sleep, poll again)
+        else row claimed
+            UC->>Kafka: publish(event) to user-events
+            alt acknowledged
+                Kafka-->>UC: ack
+                UC->>DB: DELETE row, COMMIT
+                DB-->>UC: committed
+                UC-->>Relay: event (log outbox_published)
+            else send fails or times out
+                Kafka-->>UC: error or timeout
+                UC->>DB: ROLLBACK (row stays pending)
+                DB-->>UC: rolled back
+                UC-->>Relay: PublicationError (wait, retry)
+            end
+        end
+    end
+```
+
+#### 3. Consume
+
+The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py), which sends the welcome notification through the [WelcomeNotifier port](../app/core/ports/notification.py). The offset is committed only after the notification succeeds, so a failure redelivers the event.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Kafka
+    participant Consumer as welcome consumer
+    participant UC as HandleUserCreatedUsecase
+    participant Notifier as WelcomeNotifier
+
+    Kafka->>Consumer: record from user-events
+    Note over Consumer: decode Event[UserCreated]
+    alt record does not decode
+        Note over Consumer: log invalid_event
+        Consumer->>Kafka: commit offset + 1 (skip record)
+    else decoded
+        Consumer->>UC: execute(event)
+        alt unsupported type or version
+            UC-->>Consumer: False
+            Note over Consumer: log invalid_event
+            Consumer->>Kafka: commit offset + 1 (skip record)
+        else user.created v1
+            UC->>Notifier: send(user_id)
+            alt notification sent
+                Notifier-->>UC: done
+                UC-->>Consumer: True
+                Consumer->>Kafka: commit offset + 1
+            else notification fails
+                Notifier-->>UC: error
+                UC-->>Consumer: error
+                Consumer->>Kafka: rejoin without committing (event redelivered)
+            end
+        end
+    end
+```
 
 Guarantees and trade-offs:
 - **At least once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. Consumers should deduplicate by event ID.
@@ -146,6 +248,64 @@ OAuth2 + JWT implementation:
 1. User submits credentials to `/api/v1/auth/token` (form data, not JSON - OAuth2 spec requirement)
 2. System validates and returns JWT access token
 3. Protected endpoints require `Authorization: Bearer <token>` header
+
+Logging in:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant Router as API router
+    participant Login as AuthenticateUserUsecase
+    participant Tokens as JWTProvider
+    participant DB as Postgres
+
+    Client->>Router: POST /api/v1/auth/token
+    Router->>Login: execute(email, password)
+    Login->>DB: get_by_email(email)
+    DB-->>Login: user or nothing
+    Note over Login: verify password hash
+    alt invalid credentials
+        Login-->>Router: AuthenticationFailedError
+        Router-->>Client: 401 Unauthorized
+    else valid credentials
+        Login-->>Router: UserResponse
+        Router->>Tokens: create access token for user_id
+        Tokens-->>Router: access_token
+        Router-->>Client: 200 access_token
+    end
+```
+
+Calling a protected endpoint:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant Router as API router
+    participant Tokens as JWTProvider
+    participant Lookup as GetUserUsecase
+    participant DB as Postgres
+
+    Client->>Router: GET /api/v1/auth/me with bearer token
+    Router->>Tokens: get_sub(token)
+    alt invalid or expired token
+        Tokens-->>Router: InvalidToken
+        Router-->>Client: 401 Unauthorized
+    else valid token
+        Tokens-->>Router: user_id
+        Router->>Lookup: execute(user_id)
+        Lookup->>DB: get_by_id(user_id)
+        DB-->>Lookup: user or nothing
+        alt unknown user
+            Lookup-->>Router: UserNotFoundError
+            Router-->>Client: 401 Unauthorized
+        else user found
+            Lookup-->>Router: UserResponse
+            Router-->>Client: 200 user
+        end
+    end
+```
 
 **Important**: OAuth2 requires `username` field even when using email:
 
@@ -239,22 +399,5 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 ```
-
-## Common Issues
-
-### Q: Why does `/auth/token` require form data instead of JSON?
-
-OAuth2 specification mandates form-encoded data for the password flow. This ensures compatibility with OAuth2 tools and clients.
-
-### Q: How do I handle validation errors in API endpoints?
-
-Catch value object exceptions and transform them to appropriate HTTP responses. See error handling example above.
-
-### Q: When should I create a new value object?
-
-When you have:
-- Domain concepts with validation rules
-- Data that should be immutable
-- Primitives that appear together frequently (e.g., Money with amount and currency)
 
 This architecture ensures separation of concerns, type safety, and maintainability while keeping business logic pure and testable.
