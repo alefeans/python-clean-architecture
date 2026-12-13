@@ -7,7 +7,7 @@ from app.core.dtos.event import Event
 from app.core.exceptions import PublicationError
 from app.core.ports.event import EventPublisher
 from app.core.ports.outbox import OutboxUnitOfWork, PendingEvents
-from app.core.usecases.dispatch_outbox_event import DispatchOutboxEventUsecase
+from app.core.usecases.outbox import DispatchOutboxEventUsecase
 
 
 @pytest.fixture

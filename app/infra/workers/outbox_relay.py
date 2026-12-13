@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings, get_settings
 from app.core.exceptions import PublicationError
-from app.core.usecases.dispatch_outbox_event import DispatchOutboxEventUsecase
+from app.core.usecases.outbox import DispatchOutboxEventUsecase
 from app.infra.db import SessionMaker, create_sessionmaker
 from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork
 from app.infra.messaging.kafka import KafkaPublisher

@@ -6,7 +6,7 @@ import pytest
 from sqlmodel import select
 
 from app.core.exceptions import PublicationError
-from app.core.usecases.dispatch_outbox_event import DispatchOutboxEventUsecase
+from app.core.usecases.outbox import DispatchOutboxEventUsecase
 from app.infra.db.models.outbox import OutboxEvent
 from app.infra.db.models.user import User
 from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork

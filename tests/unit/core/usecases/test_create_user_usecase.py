@@ -26,6 +26,7 @@ def mock_uow(mock_repo):
     """Create a mock unit of work."""
     uow = MagicMock()
     uow.user_repo = mock_repo
+    uow.outbox.enqueue = AsyncMock()
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()
     uow.__aenter__ = AsyncMock(return_value=uow)
@@ -66,8 +67,8 @@ async def test_create_user_success(use_case, valid_dto, mock_uow, mock_hasher):
     mock_hasher.hash.assert_called_once_with("validpassword123")
     mock_uow.user_repo.save.assert_called_once()
 
-    mock_uow.outbox.enqueue.assert_called_once()
-    event = mock_uow.outbox.enqueue.call_args.args[0]
+    mock_uow.outbox.enqueue.assert_awaited_once()
+    event = mock_uow.outbox.enqueue.await_args.args[0]
     assert event.id != uuid.UUID(result.id)
     assert (event.event_type, event.version) == ("user.created", 1)
     assert event.payload.user_id == result.id
@@ -117,7 +118,7 @@ async def test_create_user_already_exists(use_case, valid_dto, mock_uow):
         await use_case.execute(valid_dto)
 
     mock_uow.user_repo.save.assert_not_called()
-    mock_uow.outbox.enqueue.assert_not_called()
+    mock_uow.outbox.enqueue.assert_not_awaited()
 
 
 async def test_create_user_empty_name(use_case):

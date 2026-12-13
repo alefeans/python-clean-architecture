@@ -65,6 +65,7 @@ def mock_user_uow(mock_user_repo):
     """Create a mock unit of work."""
     uow = MagicMock()
     uow.user_repo = mock_user_repo
+    uow.outbox.enqueue = AsyncMock()
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()
     uow.__aenter__ = AsyncMock(return_value=uow)
