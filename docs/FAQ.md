@@ -49,6 +49,13 @@ Benefits:
 - **Type safety**: Can't pass invalid data where valid data is expected
 - **Self-documenting**: Types communicate valid states
 
+### Q: When should I create a new value object?
+
+When you have:
+- Domain concepts with validation rules
+- Data that should be immutable
+- Primitives that appear together frequently (e.g., Money with amount and currency)
+
 ### Q: How do Entities differ from Value Objects?
 
 - **Entities**: Have unique identity (ID), can conceptually change over time
@@ -107,14 +114,19 @@ sequenceDiagram
     Client->>API: POST /api/v1/users
     API->>UC: execute(dto)
     UC->>UoW: user_repo.get_by_email(email)
-    UoW->>DB: SELECT user
+    UoW->>DB: SELECT user by email
+    DB-->>UoW: row or nothing
+    UoW-->>UC: User or None
     alt email already registered
         UC-->>API: UserAlreadyExistsError
         API-->>Client: 409 Conflict
     else new email
         UC->>UoW: user_repo.save(user)
         UC->>UoW: outbox.enqueue(user.created)
+        UC->>UoW: commit (leaving async with)
         UoW->>DB: INSERT user + outbox row, COMMIT
+        DB-->>UoW: committed
+        UoW-->>UC: done
         UC-->>API: UserResponse
         API-->>Client: 201 Created
     end
@@ -134,7 +146,8 @@ sequenceDiagram
 
     loop every poll
         Relay->>UC: execute()
-        UC->>DB: BEGIN, SELECT oldest row FOR UPDATE SKIP LOCKED
+        UC->>DB: SELECT oldest row FOR UPDATE SKIP LOCKED
+        DB-->>UC: locked row or nothing
         alt no pending row
             UC-->>Relay: None (sleep, poll again)
         else row claimed
@@ -142,9 +155,12 @@ sequenceDiagram
             alt acknowledged
                 Kafka-->>UC: ack
                 UC->>DB: DELETE row, COMMIT
+                DB-->>UC: committed
                 UC-->>Relay: event (log outbox_published)
             else send fails or times out
+                Kafka-->>UC: error or timeout
                 UC->>DB: ROLLBACK (row stays pending)
+                DB-->>UC: rolled back
                 UC-->>Relay: PublicationError (wait, retry)
             end
         end
@@ -165,17 +181,26 @@ sequenceDiagram
 
     Kafka->>Consumer: record from user-events
     Note over Consumer: decode Event[UserCreated]
-    alt malformed or unsupported type/version
+    alt record does not decode
         Note over Consumer: log invalid_event
         Consumer->>Kafka: commit offset + 1 (skip record)
-    else user.created v1
+    else decoded
         Consumer->>UC: execute(event)
-        UC->>Notifier: send(user_id)
-        alt notification sent
-            Consumer->>Kafka: commit offset + 1
-        else notification fails
-            Notifier-->>Consumer: error
-            Consumer->>Kafka: rejoin without committing (event redelivered)
+        alt unsupported type or version
+            UC-->>Consumer: False
+            Note over Consumer: log invalid_event
+            Consumer->>Kafka: commit offset + 1 (skip record)
+        else user.created v1
+            UC->>Notifier: send(user_id)
+            alt notification sent
+                Notifier-->>UC: done
+                UC-->>Consumer: True
+                Consumer->>Kafka: commit offset + 1
+            else notification fails
+                Notifier-->>UC: error
+                UC-->>Consumer: error
+                Consumer->>Kafka: rejoin without committing (event redelivered)
+            end
         end
     end
 ```
@@ -238,11 +263,15 @@ sequenceDiagram
     Client->>Router: POST /api/v1/auth/token
     Router->>Login: execute(email, password)
     Login->>DB: get_by_email(email)
+    DB-->>Login: user or nothing
     Note over Login: verify password hash
     alt invalid credentials
+        Login-->>Router: AuthenticationFailedError
         Router-->>Client: 401 Unauthorized
     else valid credentials
+        Login-->>Router: UserResponse
         Router->>Tokens: create access token for user_id
+        Tokens-->>Router: access_token
         Router-->>Client: 200 access_token
     end
 ```
@@ -260,12 +289,21 @@ sequenceDiagram
 
     Client->>Router: GET /api/v1/auth/me with bearer token
     Router->>Tokens: get_sub(token)
-    Router->>Lookup: execute(user_id)
-    Lookup->>DB: get_by_id(user_id)
-    alt bad token or unknown user
+    alt invalid or expired token
+        Tokens-->>Router: InvalidToken
         Router-->>Client: 401 Unauthorized
     else valid token
-        Router-->>Client: 200 user
+        Tokens-->>Router: user_id
+        Router->>Lookup: execute(user_id)
+        Lookup->>DB: get_by_id(user_id)
+        DB-->>Lookup: user or nothing
+        alt unknown user
+            Lookup-->>Router: UserNotFoundError
+            Router-->>Client: 401 Unauthorized
+        else user found
+            Lookup-->>Router: UserResponse
+            Router-->>Client: 200 user
+        end
     end
 ```
 
@@ -361,22 +399,5 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 ```
-
-## Common Issues
-
-### Q: Why does `/auth/token` require form data instead of JSON?
-
-OAuth2 specification mandates form-encoded data for the password flow. This ensures compatibility with OAuth2 tools and clients.
-
-### Q: How do I handle validation errors in API endpoints?
-
-Catch value object exceptions and transform them to appropriate HTTP responses. See error handling example above.
-
-### Q: When should I create a new value object?
-
-When you have:
-- Domain concepts with validation rules
-- Data that should be immutable
-- Primitives that appear together frequently (e.g., Money with amount and currency)
 
 This architecture ensures separation of concerns, type safety, and maintainability while keeping business logic pure and testable.
