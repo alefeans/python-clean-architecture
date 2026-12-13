@@ -89,19 +89,96 @@ and rolls back on failure. A single read, like fetching one user, only needs a r
 
 ### Q: How does the transactional outbox work?
 
-It solves the **dual write** problem. If registration saved the user and then published to Kafka, a crash or a broker outage between the two would leave a user without its event. Writing both to Postgres in one transaction makes them succeed or fail together.
+It solves the **dual write** problem. If registration saved the user and then published to Kafka, a crash or a broker outage between the two would leave a user without its event. Writing both to Postgres in one transaction makes them succeed or fail together. The flow has three independent steps, each in its own process:
 
-```
-POST /api/v1/users ──> Postgres (users + outbox_events, one transaction)
-                              │
-                 outbox relay │ claims a row, publishes, deletes it
-                              ▼
-                     Kafka "user-events" ──> welcome consumer ──> welcome notification
+#### 1. Register
+
+[CreateUserUsecase](../app/core/usecases/user/create_user.py) saves the user and enqueues a `user.created` event in one unit of work. The API returns 201 once both rows are committed. It never talks to Kafka, so registration keeps working during a broker outage.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant API as API router
+    participant UC as CreateUserUsecase
+    participant UoW as UserUnitOfWork
+    participant DB as Postgres
+
+    Client->>API: POST /api/v1/users
+    API->>UC: execute(dto)
+    UC->>UoW: user_repo.get_by_email(email)
+    UoW->>DB: SELECT user
+    alt email already registered
+        UC-->>API: UserAlreadyExistsError
+        API-->>Client: 409 Conflict
+    else new email
+        UC->>UoW: user_repo.save(user)
+        UC->>UoW: outbox.enqueue(user.created)
+        UoW->>DB: INSERT user + outbox row, COMMIT
+        UC-->>API: UserResponse
+        API-->>Client: 201 Created
+    end
 ```
 
-1. **Register.** [CreateUserUsecase](../app/core/usecases/user/create_user.py) calls `uow.user_repo.save(user)` and `uow.outbox.enqueue(event)` in one unit of work. The API returns 201 once both rows are committed. It never talks to Kafka, so registration keeps working during a broker outage.
-2. **Relay.** The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send. A failed send rolls back and the row is retried.
-3. **Consume.** The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py), which sends the welcome notification through the [WelcomeNotifier port](../app/core/ports/notification.py). The offset is committed only after the notification succeeds. Malformed or unsupported records are logged and skipped.
+#### 2. Relay
+
+The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Relay as outbox relay
+    participant UC as DispatchOutboxEventUsecase
+    participant DB as Postgres
+    participant Kafka
+
+    loop every poll
+        Relay->>UC: execute()
+        UC->>DB: BEGIN, SELECT oldest row FOR UPDATE SKIP LOCKED
+        alt no pending row
+            UC-->>Relay: None (sleep, poll again)
+        else row claimed
+            UC->>Kafka: publish(event) to user-events
+            alt acknowledged
+                Kafka-->>UC: ack
+                UC->>DB: DELETE row, COMMIT
+                UC-->>Relay: event (log outbox_published)
+            else send fails or times out
+                UC->>DB: ROLLBACK (row stays pending)
+                UC-->>Relay: PublicationError (wait, retry)
+            end
+        end
+    end
+```
+
+#### 3. Consume
+
+The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py), which sends the welcome notification through the [WelcomeNotifier port](../app/core/ports/notification.py). The offset is committed only after the notification succeeds, so a failure redelivers the event.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Kafka
+    participant Consumer as welcome consumer
+    participant UC as HandleUserCreatedUsecase
+    participant Notifier as WelcomeNotifier
+
+    Kafka->>Consumer: record from user-events
+    Consumer->>Consumer: decode Event[UserCreated]
+    alt malformed or unsupported type/version
+        Consumer->>Consumer: log invalid_event
+        Consumer->>Kafka: commit offset + 1 (skip record)
+    else user.created v1
+        Consumer->>UC: execute(event)
+        UC->>Notifier: send(user_id)
+        alt notification sent
+            Consumer->>Kafka: commit offset + 1
+        else notification fails
+            Notifier-->>Consumer: error
+            Consumer->>Kafka: rejoin without committing (event redelivered)
+        end
+    end
+```
 
 Guarantees and trade-offs:
 - **At least once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. Consumers should deduplicate by event ID.
@@ -146,6 +223,38 @@ OAuth2 + JWT implementation:
 1. User submits credentials to `/api/v1/auth/token` (form data, not JSON - OAuth2 spec requirement)
 2. System validates and returns JWT access token
 3. Protected endpoints require `Authorization: Bearer <token>` header
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant API as API router
+    participant Auth as AuthenticateUserUsecase
+    participant Get as GetUserUsecase
+    participant JWT as JWTProvider
+    participant DB as Postgres
+
+    Client->>API: POST /api/v1/auth/token (username, password)
+    API->>Auth: execute(email, password)
+    Auth->>DB: get_by_email(email)
+    Auth->>Auth: hasher.verify(password, hash)
+    alt invalid credentials
+        API-->>Client: 401 Unauthorized
+    else valid
+        API->>JWT: create_access_token(sub=user_id)
+        API-->>Client: 200 access_token
+    end
+
+    Client->>API: GET /api/v1/auth/me (Authorization: Bearer token)
+    API->>JWT: get_sub(token)
+    API->>Get: execute(user_id)
+    Get->>DB: get_by_id(user_id)
+    alt bad token or unknown user
+        API-->>Client: 401 Unauthorized
+    else
+        API-->>Client: 200 user
+    end
+```
 
 **Important**: OAuth2 requires `username` field even when using email:
 
