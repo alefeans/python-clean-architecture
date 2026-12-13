@@ -3,13 +3,15 @@ import logging
 import signal
 import sys
 from contextlib import suppress
+from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from app.config import Settings, get_settings
 from app.core.dtos.event import Event
 from app.core.dtos.message import MessagePublished
+from app.core.usecases.handle_message_published import HandleMessagePublishedUsecase
 from app.infra.kafka import run_with_retry
 from app.logger import configure_logging, setup_logger
 
@@ -25,11 +27,19 @@ class WorkerStreamHandler(logging.StreamHandler):
         super().handleError(record)
 
 
-def handle(event: Event[MessagePublished]) -> None:
-    logger.info("message_received", id=str(event.id), text=event.payload.text)
+def log_message(message_id: UUID, text: str) -> None:
+    logger.info("message_received", id=str(message_id), text=text)
+
+
+def decode(value: bytes | None) -> Event[MessagePublished] | None:
+    try:
+        return message_decoder.validate_json(value or b"", strict=True)
+    except ValidationError:
+        return None
 
 
 async def consume(settings: Settings) -> None:
+    handler = HandleMessagePublishedUsecase(log_message)
     consumer = AIOKafkaConsumer(
         settings.KAFKA_TOPIC,
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
@@ -40,22 +50,14 @@ async def consume(settings: Settings) -> None:
     try:
         await consumer.start()
         async for record in consumer:
-            try:
-                event = message_decoder.validate_json(record.value or b"", strict=True)
-                if (
-                    event.event_type != MessagePublished.EVENT_TYPE
-                    or event.version != MessagePublished.VERSION
-                ):
-                    raise ValueError("Unsupported event type or version")
-            except ValueError:
+            event = decode(record.value)
+            if event is None or not handler.execute(event):
                 logger.warning(
                     "invalid_message",
                     topic=record.topic,
                     partition=record.partition,
                     offset=record.offset,
                 )
-            else:
-                handle(event)
             partition = TopicPartition(record.topic, record.partition)
             await consumer.commit({partition: record.offset + 1})
     finally:
