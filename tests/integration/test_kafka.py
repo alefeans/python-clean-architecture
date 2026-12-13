@@ -4,15 +4,19 @@ import os
 import socket
 from contextlib import asynccontextmanager, suppress
 from unittest.mock import patch
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
+from sqlmodel import select
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.image import DockerImage
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-from app.infra import worker
+from app.core.exceptions import PublicationError
+from app.infra.db.models.outbox import OutboxEvent
+from app.infra.messaging import kafka
+from app.infra.workers import outbox_relay, welcome_consumer
 
 
 @pytest.fixture(scope="session")
@@ -53,22 +57,10 @@ def settings(settings, broker):
     return settings.model_copy(
         update={
             "KAFKA_BOOTSTRAP_SERVERS": broker,
-            "KAFKA_TOPIC": f"messages-{uuid4()}",
-            "KAFKA_GROUP_ID": f"worker-{uuid4()}",
+            "KAFKA_USER_TOPIC": f"users-{uuid4()}",
+            "KAFKA_GROUP_ID": f"welcome-{uuid4()}",
         }
     )
-
-
-@pytest.fixture
-async def auth(client):
-    user = {"name": "Sample", "email": "sample@example.com", "password": "password"}
-    response = await client.post("/api/v1/users", json=user)
-    assert response.status_code == 201
-    response = await client.post(
-        "/api/v1/auth/token", data={"username": user["email"], "password": user["password"]}
-    )
-    assert response.status_code == 200
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 @pytest.fixture
@@ -84,74 +76,8 @@ async def reader(settings, broker):
         await consumer.stop()
 
 
-TEXT = "café\n{}"
-
-
-async def publish(app, client, auth):
-    await app.state.publisher.ready.wait()
-    response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
-    assert response.status_code == 202
-    message_id = str(UUID(response.json()["id"]))
-    assert response.json() == {"id": message_id}
-    return {"id": message_id, "text": TEXT}
-
-
-async def test_producer_alone(app, client, auth, reader, settings):
-    async with asyncio.timeout(20):
-        message = await publish(app, client, auth)
-        partition = TopicPartition(settings.KAFKA_TOPIC, 0)
-        reader.assign([partition])
-        await reader.seek_to_beginning(partition)
-        record = await reader.getone()
-        assert json.loads(record.value.decode("utf-8")) == {
-            "id": message["id"],
-            "event_type": "message.published",
-            "version": 1,
-            "payload": {"text": TEXT},
-        }
-        assert await reader.end_offsets([partition]) == {partition: 1}
-
-
-async def test_maximum_escaped_text_fits_in_one_record(app, client, auth):
-    async with asyncio.timeout(20):
-        await app.state.publisher.ready.wait()
-        response = await client.post(
-            "/api/v1/messages", headers=auth, json={"text": "\x00" * 100_000}
-        )
-        assert response.status_code == 202
-
-
-async def test_invalid_requests(app, client, auth, reader, settings):
-    async with asyncio.timeout(20):
-        await app.state.publisher.ready.wait()
-        for headers in ({}, {"Authorization": "Bearer invalid"}):
-            response = await client.post(
-                "/api/v1/messages", headers=headers, json={"text": TEXT}
-            )
-            assert response.status_code == 401
-        for body in (
-            {},
-            {"text": " \n"},
-            {"text": "\x1c"},
-            {"text": 1},
-            {"text": None},
-            {"text": "a" * 100_001},
-            {"text": "a" * 1_100_000},
-        ):
-            response = await client.post("/api/v1/messages", headers=auth, json=body)
-            assert response.status_code == 422
-            if isinstance(body.get("text"), str):
-                assert "input" not in response.json()["detail"][0]
-        me = await client.get("/api/v1/auth/me", headers=auth)
-        assert (await client.delete(f"/api/v1/users/{me.json()['id']}")).status_code == 204
-        response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
-        assert response.status_code == 401
-        partition = TopicPartition(settings.KAFKA_TOPIC, 0)
-        assert await reader.end_offsets([partition]) == {partition: 0}
-
-
 @asynccontextmanager
-async def running_worker(settings):
+async def running(worker, settings):
     with patch.object(worker, "logger", wraps=worker.logger) as logger:
         task = asyncio.create_task(worker.run(settings))
         try:
@@ -163,133 +89,71 @@ async def running_worker(settings):
 
 
 async def wait_for_topic(reader, settings):
-    while settings.KAFKA_TOPIC not in await reader.topics():
+    while settings.KAFKA_USER_TOPIC not in await reader.topics():
         await asyncio.sleep(0.1)
 
 
-async def assert_delivery(reader, settings, logger, message, offset=1):
-    partition = TopicPartition(settings.KAFKA_TOPIC, 0)
+async def wait_for_commit(reader, settings, offset):
+    partition = TopicPartition(settings.KAFKA_USER_TOPIC, 0)
     while await reader.committed(partition) != offset:
         await asyncio.sleep(0.1)
-    logger.info.assert_any_call("message_received", **message)
 
 
-async def test_consumer_alone_skips_invalid_records(settings, reader):
-    message = {"id": str(uuid4()), "text": TEXT}
-    topic = settings.KAFKA_TOPIC
-    async with asyncio.timeout(30), running_worker(settings) as logger:
+def event(user_id: str) -> dict:
+    return {
+        "id": str(uuid4()),
+        "event_type": "user.created",
+        "version": 1,
+        "payload": {"user_id": user_id},
+    }
+
+
+async def test_consumer_skips_invalid_records(settings, reader):
+    valid = event("42")
+    invalid = [
+        b"{",
+        json.dumps(valid["payload"]).encode(),
+        json.dumps({**valid, "id": "bad"}).encode(),
+        json.dumps({**valid, "payload": {"user_id": 42}}).encode(),
+        json.dumps({**valid, "event_type": "other"}).encode(),
+        json.dumps({**valid, "version": 2}).encode(),
+        json.dumps({**valid, "version": True}).encode(),
+    ]
+    async with asyncio.timeout(30), running(welcome_consumer, settings) as logger:
         await wait_for_topic(reader, settings)
         producer = AIOKafkaProducer(bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS)
         try:
             await producer.start()
-            event = {
-                "id": message["id"],
-                "event_type": "message.published",
-                "version": 1,
-                "payload": {"text": TEXT},
-            }
-            invalid = [
-                b"{",
-                json.dumps(message).encode(),
-                json.dumps({**event, "id": "bad"}).encode(),
-                json.dumps({**event, "payload": {"text": " "}}).encode(),
-                json.dumps({**event, "payload": {"text": "a" * 100_001}}).encode(),
-                json.dumps({**event, "event_type": "other"}).encode(),
-                json.dumps({**event, "version": 2}).encode(),
-                json.dumps({**event, "version": True}).encode(),
-                json.dumps({**event, "version": 1.0}).encode(),
-            ]
-            for record in [*invalid, json.dumps(event).encode()]:
-                await producer.send_and_wait(topic, record, partition=0)
-            await assert_delivery(reader, settings, logger, message, offset=len(invalid) + 1)
-            logger.info.assert_called_once_with("message_received", **message)
-            for offset in range(len(invalid)):
-                logger.warning.assert_any_call(
-                    "invalid_message", topic=topic, partition=0, offset=offset
-                )
+            for record in [*invalid, json.dumps(valid).encode()]:
+                await producer.send_and_wait(settings.KAFKA_USER_TOPIC, record, partition=0)
         finally:
             await producer.stop()
+        await wait_for_commit(reader, settings, len(invalid) + 1)
+    logger.info.assert_called_once_with("welcome_notification_sent", user_id="42")
+    for offset in range(len(invalid)):
+        logger.warning.assert_any_call(
+            "invalid_event", topic=settings.KAFKA_USER_TOPIC, partition=0, offset=offset
+        )
 
 
-async def test_api_first(app, client, auth, reader, settings):
-    async with asyncio.timeout(30):
-        message = await publish(app, client, auth)
-        async with running_worker(settings) as logger:
-            await assert_delivery(reader, settings, logger, message)
-
-
-@pytest.fixture
-async def worker_first(settings, reader):
-    async with running_worker(settings) as logger:
-        async with asyncio.timeout(20):
-            await wait_for_topic(reader, settings)
-        yield logger
-
-
-async def test_worker_first(worker_first, app, client, auth, reader, settings):
-    async with asyncio.timeout(30):
-        message = await publish(app, client, auth)
-        await assert_delivery(reader, settings, worker_first, message)
-
-
-@pytest.fixture
-async def outage(settings):
-    # Use a closed bootstrap address without interrupting a shared Compose broker.
-    settings.KAFKA_BOOTSTRAP_SERVERS = "127.0.0.1:1"
-    async with running_worker(settings) as logger:
-        yield logger
-
-
-async def test_concurrent_recovery(outage, app, client, auth, broker, reader, settings):
-    async with asyncio.timeout(30):
-        health = await client.get("/health-check/ready")
-        assert health.status_code == 503
-        assert health.json()["database"] is True
-        assert health.json()["kafka"] is False
-        assert (await client.get("/api/v1/auth/me", headers=auth)).status_code == 200
-        response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
-        assert response.status_code == 503
-        settings.KAFKA_BOOTSTRAP_SERVERS = broker
-        message = await publish(app, client, auth)
-        health = await client.get("/health-check/ready")
-        assert health.status_code == 200
-        assert health.json()["kafka"] is True
-        await assert_delivery(reader, settings, outage, message)
-
-
-@pytest.fixture
-def unavailable_broker(settings):
-    settings.KAFKA_BOOTSTRAP_SERVERS = "127.0.0.1:1"
-
-
-async def test_register_offline_then_relay_to_user_topic(
-    unavailable_broker, settings, app, client, broker, reader, monkeypatch
+async def test_registration_reaches_consumer_after_broker_outage(
+    settings, app, client, broker, reader, monkeypatch
 ):
-    from sqlmodel import select
-
-    from app.core.exceptions import PublicationError
-    from app.infra import outbox
-    from app.infra.db.models.outbox import OutboxEvent
-
     async def queued():
         async with app.state.sessionmaker() as session:
             return (await session.exec(select(OutboxEvent))).all()
 
-    async with asyncio.timeout(30):
-        health = await client.get("/health-check/ready")
-        assert health.status_code == 503
-        assert health.json()["database"] is True
-        assert health.json()["kafka"] is False
-        assert (await client.get("/health-check/live")).status_code == 200
+    async with asyncio.timeout(60):
+        # The API only writes to PostgreSQL. No relay is running yet, so events wait in the outbox.
+        assert (await client.get("/health-check/ready")).status_code == 200
         user = {"name": "Ada", "email": "ada@example.com", "password": "sample-pass"}
         response = await client.post("/api/v1/users", json=user)
         assert response.status_code == 201
+        user_id = response.json()["id"]
         [row] = await queued()
 
-        settings.KAFKA_BOOTSTRAP_SERVERS = broker
-        settings.KAFKA_USER_TOPIC = f"users-{uuid4()}"
         # Simulate a transient send failure before the first real broker acknowledgement.
-        publish = outbox.KafkaPublisher.publish
+        publish = outbox_relay.KafkaPublisher.publish
         attempts = []
 
         async def fail_once(publisher, event):
@@ -298,22 +162,47 @@ async def test_register_offline_then_relay_to_user_topic(
                 raise PublicationError
             await publish(publisher, event)
 
-        monkeypatch.setattr(outbox.KafkaPublisher, "publish", fail_once)
-        monkeypatch.setattr(outbox, "RETRY_SECONDS", 0.01)
-        async with asyncio.TaskGroup() as tasks:
-            relay = tasks.create_task(outbox.run(settings))
+        monkeypatch.setattr(outbox_relay.KafkaPublisher, "publish", fail_once)
+        monkeypatch.setattr(outbox_relay, "RETRY_SECONDS", 0.01)
+        async with (
+            running(outbox_relay, settings),
+            running(welcome_consumer, settings) as consumer_logger,
+        ):
             while await queued():
                 await asyncio.sleep(0.05)
-            relay.cancel()
+            await wait_for_commit(reader, settings, 1)
 
-        assert attempts == [row.id, row.id]
-        partition = TopicPartition(settings.KAFKA_USER_TOPIC, 0)
-        reader.assign([partition])
-        await reader.seek_to_beginning(partition)
-        record = await reader.getone()
-        assert json.loads(record.value) == {
-            "id": str(row.id),
-            "event_type": "user.created",
-            "version": 1,
-            "payload": {"user_id": response.json()["id"]},
-        }
+    assert attempts == [row.id, row.id]
+    consumer_logger.info.assert_called_once_with("welcome_notification_sent", user_id=user_id)
+    partition = TopicPartition(settings.KAFKA_USER_TOPIC, 0)
+    reader.assign([partition])
+    await reader.seek_to_beginning(partition)
+    record = await reader.getone()
+    assert json.loads(record.value) == {
+        "id": str(row.id),
+        "event_type": "user.created",
+        "version": 1,
+        "payload": {"user_id": user_id},
+    }
+
+
+async def test_consumer_recovers_after_broker_outage(settings, broker, reader):
+    valid = event("42")
+    async with asyncio.timeout(30):
+        settings.KAFKA_BOOTSTRAP_SERVERS = "127.0.0.1:1"
+        with patch.object(kafka, "logger", wraps=kafka.logger) as kafka_logger:
+            async with running(welcome_consumer, settings) as logger:
+                while not kafka_logger.warning.called:
+                    await asyncio.sleep(0.05)
+                settings.KAFKA_BOOTSTRAP_SERVERS = broker
+                await wait_for_topic(reader, settings)
+                producer = AIOKafkaProducer(bootstrap_servers=broker)
+                try:
+                    await producer.start()
+                    await producer.send_and_wait(
+                        settings.KAFKA_USER_TOPIC, json.dumps(valid).encode(), partition=0
+                    )
+                finally:
+                    await producer.stop()
+                await wait_for_commit(reader, settings, 1)
+    logger.info.assert_called_once_with("welcome_notification_sent", user_id="42")

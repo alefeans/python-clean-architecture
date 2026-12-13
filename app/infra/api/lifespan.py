@@ -1,4 +1,3 @@
-import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -8,7 +7,6 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
 from app.infra.db import create_sessionmaker
-from app.infra.kafka import KafkaPublisher
 from app.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -26,13 +24,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     logger.info("db_engine_created")
 
     try:
-        async with asyncio.TaskGroup() as tasks:
-            app.state.publisher = KafkaPublisher(settings)
-            task = tasks.create_task(app.state.publisher.run())
-            try:
-                yield
-            finally:
-                task.cancel()
+        yield
     finally:
         await engine.dispose()
         SQLAlchemyInstrumentor().uninstrument()

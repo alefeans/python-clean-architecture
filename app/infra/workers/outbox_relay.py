@@ -1,5 +1,3 @@
-"""Relay committed user events to Kafka, independently of the HTTP process."""
-
 import asyncio
 import signal
 from contextlib import suppress
@@ -13,7 +11,7 @@ from app.core.exceptions import PublicationError
 from app.core.usecases.dispatch_outbox_event import DispatchOutboxEventUsecase
 from app.infra.db import SessionMaker, create_sessionmaker
 from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork
-from app.infra.kafka import KafkaPublisher
+from app.infra.messaging.kafka import KafkaPublisher
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
@@ -22,9 +20,7 @@ RETRY_SECONDS: Final = 5
 
 
 async def relay(settings: Settings, sessions: SessionMaker) -> None:
-    publisher = KafkaPublisher(
-        settings.model_copy(update={"KAFKA_TOPIC": settings.KAFKA_USER_TOPIC})
-    )
+    publisher = KafkaPublisher(settings, settings.KAFKA_USER_TOPIC)
     async with asyncio.TaskGroup() as tasks:
         tasks.create_task(publisher.run())
         await publisher.ready.wait()

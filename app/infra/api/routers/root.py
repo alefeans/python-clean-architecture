@@ -22,7 +22,6 @@ class HealthCheck:
     version: str
     status: str
     database: bool
-    kafka: bool
 
 
 async def probe(name: str, check: Coroutine[Any, Any, bool]) -> bool:
@@ -50,16 +49,12 @@ async def liveness() -> dict[str, str]:
 @router.get(
     "/health-check/ready",
     tags=["Health Check"],
-    summary="Check PostgreSQL and Kafka readiness",
+    summary="Check PostgreSQL readiness",
     responses={503: {"model": HealthCheck, "description": "A dependency is unavailable"}},
 )
 async def readiness(request: Request, response: Response, sessions: Sessions) -> HealthCheck:
     state = request.app.state
-    database, kafka = await asyncio.gather(
-        probe("database", database_ready(sessions)),
-        probe("kafka", state.publisher.is_ready()),
-    )
-    healthy = database and kafka
+    healthy = await probe("database", database_ready(sessions))
     if not healthy:
         response.status_code = 503
     response.headers["Cache-Control"] = "no-store"
@@ -68,6 +63,5 @@ async def readiness(request: Request, response: Response, sessions: Sessions) ->
         description=state.settings.APP_DESCRIPTION,
         version=state.settings.APP_VERSION,
         status="healthy" if healthy else "unhealthy",
-        database=database,
-        kafka=kafka,
+        database=healthy,
     )

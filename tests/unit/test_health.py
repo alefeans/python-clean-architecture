@@ -6,36 +6,25 @@ import pytest
 from app.infra.api.routers import root
 
 
-async def test_stalled_dependencies_time_out_together(monkeypatch):
-    active = set()
-    overlap = asyncio.Event()
-
-    async def stall(name):
-        active.add(name)
-        if len(active) == 2:
-            overlap.set()
-        try:
-            await asyncio.Event().wait()
-        finally:
-            active.remove(name)
+async def test_stalled_database_times_out(monkeypatch):
+    async def stall(_):
+        await asyncio.Event().wait()
+        return True
 
     monkeypatch.setattr(root, "PROBE_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr(root, "database_ready", lambda _: stall("database"))
-    request = Mock()
-    request.app.state.publisher.is_ready = lambda: stall("kafka")
+    monkeypatch.setattr(root, "database_ready", stall)
     async with asyncio.timeout(1):
         response = Mock(headers={})
-        health = await root.readiness(request, response, Mock())
-    assert overlap.is_set()
-    assert not active
+        health = await root.readiness(Mock(), response, Mock())
     assert response.status_code == 503
-    assert not health.database and not health.kafka
+    assert health.status == "unhealthy"
+    assert not health.database
 
 
 async def test_probe_propagates_cancellation():
     check = AsyncMock(side_effect=asyncio.CancelledError)
     with pytest.raises(asyncio.CancelledError):
-        await root.probe("kafka", check())
+        await root.probe("database", check())
 
 
 async def test_slow_cleanup_does_not_delay_timeout(monkeypatch):

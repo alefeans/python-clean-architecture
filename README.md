@@ -4,7 +4,7 @@
 
 <p align="left">
   <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=py,fastapi,postgres,docker&theme=dark" />
+    <img src="https://skillicons.dev/icons?i=py,fastapi,postgres,kafka,docker&theme=dark" />
   </a>
 </p>
 
@@ -25,13 +25,12 @@ This template provides a solid foundation that can be easily extended for any do
 - Messaging: [Apache Kafka](https://kafka.apache.org/) with [aiokafka](https://aiokafka.readthedocs.io/en/stable/)
 - Password hashing: [pwdlib](https://frankie567.github.io/pwdlib/) (Argon2)
 - Authentication: [OAuth2 + JWT (PyJWT)](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
-- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Kafka and Postgres, with schema built from migrations)
+- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Postgres and Kafka, with the schema built from migrations)
 - Logging: [structlog](https://www.structlog.org/) (pretty console in dev, JSON in prod, with trace ids)
 - Tracing: [OpenTelemetry](https://opentelemetry.io/) (FastAPI + SQLAlchemy spans, OTLP export, [Jaeger](https://www.jaegertracing.io/) locally)
 - CI: [GitHub Actions](.github/workflows/ci.yml) + [Dependabot](.github/dependabot.yml)
-- Linter: [Ruff](https://github.com/astral-sh/ruff)
+- Linter and code formatter: [Ruff](https://github.com/astral-sh/ruff)
 - Type checker: [ty](https://docs.astral.sh/ty/)
-- Code formatter: [Ruff](https://github.com/astral-sh/ruff)
 - Pre-commit hooks: [prek](https://prek.j178.dev/) (drop-in, faster `pre-commit`)
 - Local [development hot reload](#hot-reload), [watch](#watch-mode-for-tests) mode for tests, full [Asyncio](https://docs.python.org/3/library/asyncio.html) support, etc...
 
@@ -39,17 +38,17 @@ This template provides a solid foundation that can be easily extended for any do
 
 - **User Management**: Complete user CRUD operations with proper DTOs and use cases
 - **Authentication System**: JWT-based authentication with OAuth2 support
-- **[Kafka sample](#kafka-sample)** with an authenticated publisher and a separate logging worker
+- **Transactional Outbox**: Registration saves the user and a `user.created` event in one transaction. A relay publishes the event to Kafka, and a consumer sends a (simulated) welcome notification
 - **Clean Architecture Structure**: Well-organized layers with clear boundaries
 - **Value Objects**: Email, Password, and ID (UUID-validated) value objects with validation
 - **Repository Pattern**: Abstract interfaces with concrete implementations
 - **Unit of Work Pattern**: Transaction management across repositories
 - **Centralized Exception Handling**: Domain-specific exceptions for better error management
-- **Comprehensive Tests**: Unit tests using mocks and integration tests
+- **Health Checks**: Separate liveness and readiness endpoints
+- **Comprehensive Tests**: Unit tests using mocks and integration tests against real services
 - **Development Tools**: Hot reload, test watch mode, and pre-commit hooks
 
-📚 **Documentation:**
-- [FAQ & Architecture Guide](docs/FAQ.md) - Architecture overview and common questions
+Check the [FAQ](docs/FAQ.md) for the architecture and how each piece works.
 
 ## Usage
 
@@ -69,23 +68,13 @@ If using Docker, just edit the environment variables on [docker-compose.yml](./d
 
 #### Cross-origin requests (CORS)
 
-Set `CORS_ALLOW_ORIGINS` in your environment or `.env` to a JSON array of frontend origins.
-Docker Compose reads the same setting. Restart the app or recreate its container after changes.
-Leaving the setting unset or using `[]` disables CORS in every environment.
+CORS is disabled by default. To allow browser frontends, set `CORS_ALLOW_ORIGINS` to a JSON array of origins. A leading `*.` matches exactly one subdomain level, and invalid entries prevent startup:
 
 ```dotenv
-CORS_ALLOW_ORIGINS='["http://localhost:3000","https://app.example.com","https://*.preview.example.com"]'
+CORS_ALLOW_ORIGINS='["http://localhost:3000","https://*.preview.example.com"]'
 ```
 
-Use HTTP or HTTPS origins without paths or trailing slashes. The scheme and port must match.
-The wildcard above matches `https://a.preview.example.com` but excludes both
-`https://preview.example.com` and `https://a.b.preview.example.com`.
-Invalid entries, including a bare `*`, prevent startup.
-
-The policy covers all routes. Preflights allow GET, POST, PUT, PATCH, DELETE and OPTIONS,
-with `Authorization`, `Content-Type` and standard CORS-safelisted headers. Browsers can cache
-preflight results for 600 seconds. The API allows bearer tokens, disables credentialed CORS
-and exposes no additional response headers.
+See the [FAQ](docs/FAQ.md#q-how-is-cors-configured) for the full policy.
 
 ### Installing
 
@@ -94,6 +83,7 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run (i
 ```sh
 uv sync
 ```
+
 ### Type Checking
 
 ```sh
@@ -114,52 +104,62 @@ uv run ruff format app tests/
 
 ### Pre-commit Hooks
 
-The template uses pre-commit hooks to automatically run linting, formatting, and type checking before commits:
+The template uses [prek](https://prek.j178.dev/) hooks to check files, lint, format, and type check before each commit, and to validate commit messages ([Conventional Commits](https://www.conventionalcommits.org/)):
 
 ```sh
-# Install pre-commit hooks (run once after cloning)
+# Install the hooks (run once after cloning)
 make pre-commit-install
 
-# Run all pre-commit hooks manually
+# Run all hooks manually
 make pre-commit-run
 
-# Hooks will run automatically on git commit
-# To bypass hooks temporarily: git commit --no-verify
+# Hooks run automatically on git commit
+# To bypass them temporarily: git commit --no-verify
 ```
 
 ### Starting the Application
 
-⚠️ If not using Docker, remember to run the [init.sql](scripts/pg/init.sql) in your local database before running the application.
+With Docker, one command starts the API, the outbox relay, the welcome consumer, Postgres, Kafka and Jaeger. The API applies the migrations on startup:
 
 ```sh
-# Local development (requires PostgreSQL and Kafka for full readiness)
-uv run alembic upgrade head && uv run fastapi dev --port 8080
+# Production image
+make docker-up
 
-# with Docker - Production build (optimized image)
-docker compose up app pg-db -d
-
-# with Docker - Development build (with hot reload and dev dependencies)
-docker compose up app-dev pg-db -d
-
-# Using Make commands
-make docker-up          # Production Docker setup
-make docker-up-dev      # Development Docker setup with hot reload
+# Development image with hot reload
+make docker-up-dev
 ```
 
-Compose starts Kafka with the API. Docker checks `GET /health-check/live`,
-which returns `200` without contacting external services.
+Then try the whole flow. Once `/health-check/ready` reports `healthy`, register a user and check that the relay published the event and the consumer handled it:
 
-Use `GET /health-check/ready` to route traffic. It returns `200` when
-PostgreSQL and Kafka are ready or `503` if either check fails. Inspect the
-`database` and `kafka` booleans to see which dependency needs attention.
+```sh
+curl -s localhost:8080/health-check/ready
+curl -s localhost:8080/api/v1/users -H 'Content-Type: application/json' \
+  -d '{"name":"Ada","email":"ada@example.com","password":"sample-pass"}'
+docker compose logs outbox-relay welcome-consumer | grep -E "outbox_published|welcome_notification_sent"
+```
 
-Then, open the browser on [http://localhost:8080/docs](http://localhost:8080/docs) to see the OpenAPI docs. With Docker, traces are available in Jaeger at [http://localhost:16686](http://localhost:16686) (set `OTEL_EXPORTER_OTLP_ENDPOINT` to export them elsewhere):
+Open [http://localhost:8080/docs](http://localhost:8080/docs) to see the OpenAPI docs, and [http://localhost:16686](http://localhost:16686) for the traces in Jaeger (set `OTEL_EXPORTER_OTLP_ENDPOINT` to export them elsewhere):
 
 ![](docs/openapi.png)
 
+Stop everything with `make docker-down`.
+
+Without Docker, run the [init.sql](scripts/pg/init.sql) in your local Postgres, set `DB_URL`, and start the API:
+
+```sh
+uv run alembic upgrade head && uv run fastapi dev --port 8080
+```
+
+The relay and the consumer also need a Kafka broker in `KAFKA_BOOTSTRAP_SERVERS`:
+
+```sh
+uv run python -m app.infra.workers.outbox_relay
+uv run python -m app.infra.workers.welcome_consumer
+```
+
 ### Tests
 
-Integration tests start a throwaway Postgres with Testcontainers (only Docker is needed), build the schema with the Alembic migrations, and fail if the migrations drift from the models. Set `TEST_DB_URL` to use an existing database instead. Its data is wiped, so never point it at a database you care about. `DB_URL` is ignored by the tests.
+Integration tests start throwaway Postgres and Kafka containers with Testcontainers (only Docker is needed), build the schema with the Alembic migrations, and fail if the migrations drift from the models. Set `TEST_DB_URL` to use an existing database instead. Its data is wiped, so never point it at a database you care about. `DB_URL` is ignored by the tests.
 
 ```sh
 # to run all the tests
@@ -211,42 +211,6 @@ make watch-tests           # Watch all tests
 make watch-unit-tests      # Watch unit tests only
 make watch-integration-tests # Watch integration tests only
 ```
-
-## User creation and the transactional outbox
-
-`POST /api/v1/users` saves the user and a pending `user.created` event in one
-Postgres transaction. A 201 means both writes committed, even if Kafka is down.
-The other user routes stay independent of messaging.
-
-Run `docker compose up -d --build app outbox` and register a user with the
-example below. Follow delivery with `docker compose logs -f outbox`. The relay
-publishes to `KAFKA_USER_TOPIC` (default `user-events`), separate from the text
-sample. Without the relay, pending events accumulate. See the
-[outbox walkthrough](docs/FAQ.md#q-how-does-the-transactional-outbox-work).
-
-## Kafka sample
-
-Start the API and worker. Once `/health-check/ready` returns 200, use curl and jq
-to register once and publish up to 100,000 characters. **The worker logs the
-full text. Keep secrets out of messages.**
-
-```sh
-docker compose up -d --build app worker
-url=http://localhost:8080
-curl -fsS "$url/health-check/ready"
-curl -fsS "$url/api/v1/users" -H 'Content-Type: application/json' \
-  -d '{"name":"Sample","email":"sample@example.com","password":"sample-pass"}'
-token=$(curl -fsS "$url/api/v1/auth/token" \
-  -d 'username=sample@example.com&password=sample-pass' | jq -er .access_token)
-id=$(curl -fsS "$url/api/v1/messages" -H "Authorization: Bearer $token" \
-  -H 'Content-Type: application/json' -d '{"text":"hello"}' | jq -er .id)
-docker compose logs -f worker | grep -F "$id"
-```
-
-Compose runs a local plaintext broker. Configure `KAFKA_BOOTSTRAP_SERVERS`,
-`KAFKA_TOPIC` and `KAFKA_GROUP_ID` to change the defaults.
-See the [FAQ](docs/FAQ.md#q-how-do-i-publish-another-event-type) for event
-types and delivery guarantees.
 
 ## License
 

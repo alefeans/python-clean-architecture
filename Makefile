@@ -93,11 +93,11 @@ docker-build-dev: ## Build development Docker image
 
 docker-up: ## Start docker services (production)
 	$(call green_print, "Starting Docker services (production)...")
-	docker compose up app pg-db -d
+	docker compose up -d --build app outbox-relay welcome-consumer
 
 docker-up-dev: ## Start docker services (development with hot reload)
 	$(call green_print, "Starting Docker services (development)...")
-	docker compose up app-dev pg-db -d
+	docker compose up -d --build app-dev outbox-relay welcome-consumer
 
 docker-down: ## Stop docker services
 	$(call green_print, "Stopping Docker services...")
