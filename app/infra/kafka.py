@@ -18,6 +18,7 @@ logger = setup_logger(__name__)
 event_encoder = TypeAdapter(Event[Any])
 
 ACK_TIMEOUT_SECONDS: Final = 5
+READINESS_CACHE_SECONDS: Final = 2
 REQUEST_TIMEOUT_MS: Final = 5_000
 INITIAL_RETRY_DELAY_SECONDS: Final = 0.25
 MAX_RETRY_DELAY_SECONDS: Final = 5
@@ -74,10 +75,20 @@ class KafkaPublisher:
         self.settings = settings
         self.producer: AIOKafkaProducer | None = None
         self.ready = asyncio.Event()
+        self._probe_lock = asyncio.Lock()
+        self._probe_expires = 0.0
+        self._probe_result = False
 
     async def is_ready(self) -> bool:
         if not self.ready.is_set():
             return False
+        async with self._probe_lock:
+            if monotonic() >= self._probe_expires:
+                self._probe_result = await self._probe_topic()
+                self._probe_expires = monotonic() + READINESS_CACHE_SECONDS
+            return self._probe_result
+
+    async def _probe_topic(self) -> bool:
         try:
             async with (
                 asyncio.timeout(ACK_TIMEOUT_SECONDS),

@@ -140,6 +140,8 @@ async def test_invalid_requests(app, client, auth, reader, settings):
         ):
             response = await client.post("/api/v1/messages", headers=auth, json=body)
             assert response.status_code == 422
+            if isinstance(body.get("text"), str):
+                assert "input" not in response.json()["detail"][0]
         me = await client.get("/api/v1/auth/me", headers=auth)
         assert (await client.delete(f"/api/v1/users/{me.json()['id']}")).status_code == 204
         response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
@@ -191,6 +193,7 @@ async def test_consumer_alone_skips_invalid_records(settings, reader):
                 json.dumps(message).encode(),
                 json.dumps({**event, "id": "bad"}).encode(),
                 json.dumps({**event, "payload": {"text": " "}}).encode(),
+                json.dumps({**event, "payload": {"text": "a" * 100_001}}).encode(),
                 json.dumps({**event, "event_type": "other"}).encode(),
                 json.dumps({**event, "version": 2}).encode(),
                 json.dumps({**event, "version": True}).encode(),

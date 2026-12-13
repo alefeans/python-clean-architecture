@@ -153,3 +153,39 @@ async def test_retry_delay_resets_after_healthy_session(settings):
     ):
         await kafka.run_with_retry(settings, operation)
     assert sleep.await_args_list == [call(kafka.INITIAL_RETRY_DELAY_SECONDS)] * 2
+
+
+@pytest.mark.parametrize(
+    "text", ["", " \n", "\x1c", "a" * 100_001], ids=["empty", "blank", "control", "long"]
+)
+def test_invalid_text_rejected_in_core(text):
+    from app.core.dtos.message import MessagePublished, PublishRequest
+
+    for dto in (PublishRequest, MessagePublished):
+        with pytest.raises(ValueError):
+            dto(text=text)
+
+
+async def test_readiness_shares_probe_and_refreshes_after_expiry(settings):
+    from unittest.mock import patch
+
+    from app.infra import kafka
+
+    publisher = KafkaPublisher(settings)
+    publisher.ready.set()
+    with (
+        patch.object(kafka, "AIOKafkaAdminClient", return_value=AsyncMock()) as admin,
+        patch.object(kafka, "monotonic", return_value=1) as clock,
+    ):
+        admin.return_value.list_topics.side_effect = [
+            KafkaConnectionError,
+            [settings.KAFKA_TOPIC],
+        ]
+        assert await asyncio.gather(publisher.is_ready(), publisher.is_ready()) == [
+            False,
+            False,
+        ]
+        admin.assert_called_once()
+        clock.return_value += kafka.READINESS_CACHE_SECONDS
+        assert await publisher.is_ready()
+        assert admin.call_count == 2
