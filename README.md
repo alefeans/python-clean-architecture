@@ -22,9 +22,10 @@ This template provides a solid foundation that can be easily extended for any do
 - Database: [Postgres](https://www.postgresql.org/)
 - Database migrations: [Alembic](https://alembic.sqlalchemy.org/en/latest/)
 - ORM: [SQLModel](https://sqlmodel.tiangolo.com/)
+- [Apache Kafka](https://kafka.apache.org/) with [aiokafka](https://aiokafka.readthedocs.io/en/stable/) for asynchronous publishing and consumption
 - Password hashing: [pwdlib](https://frankie567.github.io/pwdlib/) (Argon2)
 - Authentication: [OAuth2 + JWT (PyJWT)](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
-- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Postgres, schema built from migrations)
+- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Kafka and Postgres, with schema built from migrations)
 - Logging: [structlog](https://www.structlog.org/) (pretty console in dev, JSON in prod, with trace ids)
 - Tracing: [OpenTelemetry](https://opentelemetry.io/) (FastAPI + SQLAlchemy spans, OTLP export, [Jaeger](https://www.jaegertracing.io/) locally)
 - CI: [GitHub Actions](.github/workflows/ci.yml) + [Dependabot](.github/dependabot.yml)
@@ -38,6 +39,7 @@ This template provides a solid foundation that can be easily extended for any do
 
 - **User Management**: Complete user CRUD operations with proper DTOs and use cases
 - **Authentication System**: JWT-based authentication with OAuth2 support
+- **[Kafka sample](#kafka-sample)** with an authenticated publisher and a separate logging worker
 - **Clean Architecture Structure**: Well-organized layers with clear boundaries
 - **Value Objects**: Email, Password, and ID (UUID-validated) value objects with validation
 - **Repository Pattern**: Abstract interfaces with concrete implementations
