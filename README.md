@@ -205,6 +205,18 @@ make watch-unit-tests      # Watch unit tests only
 make watch-integration-tests # Watch integration tests only
 ```
 
+## User creation and the transactional outbox
+
+`POST /api/v1/users` saves the user and a pending `user.created` event in one
+Postgres transaction. A 201 means both writes committed, even if Kafka is down.
+The other user routes stay independent of messaging.
+
+Run `docker compose up -d --build app outbox` and register a user with the
+example below. Follow delivery with `docker compose logs -f outbox`. The relay
+publishes to `KAFKA_USER_TOPIC` (default `user-events`), separate from the text
+sample. Without the relay, pending events accumulate. See the
+[outbox walkthrough](docs/FAQ.md#q-how-does-the-transactional-outbox-work).
+
 ## Kafka sample
 
 Start the API and worker. Once `/health-check/kafka` returns 200, use curl and jq

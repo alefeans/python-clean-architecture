@@ -23,3 +23,8 @@ class UpdateUser:
     def __post_init__(self):
         if not self.name and not self.email:
             raise ValueError("At least one field must be provided")
+
+
+@dataclass(frozen=True, kw_only=True)
+class UserCreated:
+    user_id: str

@@ -1,6 +1,7 @@
 from typing import Protocol
 
 from app.core.entities.user import User
+from app.core.ports.outbox import OutboxWriter
 from app.core.ports.unit_of_work import UnitOfWork
 from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
@@ -66,3 +67,4 @@ class UserUnitOfWork(UnitOfWork, Protocol):
     """Unit of Work protocol for user operations."""
 
     user_repo: UserRepo
+    outbox: OutboxWriter
