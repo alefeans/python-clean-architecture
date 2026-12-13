@@ -1,10 +1,18 @@
+import asyncio
+from collections.abc import Coroutine
 from dataclasses import dataclass
+from typing import Any, Final
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request, Response
 
-from app.config import get_settings
+from app.infra.api.dependencies.user import Sessions
+from app.infra.db import database_ready
+from app.logger import setup_logger
 
 router = APIRouter()
+logger = setup_logger(__name__)
+PROBE_TIMEOUT_SECONDS: Final = 3
+_cleaning_up: set[asyncio.Task[bool]] = set()
 
 
 @dataclass
@@ -13,23 +21,49 @@ class HealthCheck:
     description: str
     version: str
     status: str
+    database: bool
+    kafka: bool
+
+
+async def probe(name: str, check: Coroutine[Any, Any, bool]) -> bool:
+    task = asyncio.create_task(check)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=PROBE_TIMEOUT_SECONDS)
+        if done:
+            return task.result()
+        logger.warning("health_check_timeout", dependency=name)
+        return False
+    finally:
+        # A stalled database can delay cancellation while the driver closes the connection.
+        if not task.done():
+            _cleaning_up.add(task)
+            task.add_done_callback(_cleaning_up.discard)
+            task.cancel()
 
 
 @router.get(
     "/health-check",
-    status_code=200,
     tags=["Health Check"],
-    summary="Performs API health check",
+    summary="Check PostgreSQL and Kafka readiness",
+    responses={503: {"model": HealthCheck, "description": "A dependency is unavailable"}},
 )
-def health_check() -> HealthCheck:
-    settings = get_settings()
-    return HealthCheck(
-        settings.APP_TITLE, settings.APP_DESCRIPTION, settings.APP_VERSION, "I'm ok!"
+async def health_check(
+    request: Request, response: Response, sessions: Sessions
+) -> HealthCheck:
+    state = request.app.state
+    database, kafka = await asyncio.gather(
+        probe("database", database_ready(sessions)),
+        probe("kafka", state.publisher.is_ready()),
     )
-
-
-@router.get("/health-check/kafka", tags=["Health Check"])
-async def kafka_readiness(request: Request) -> dict[str, str]:
-    if not await request.app.state.publisher.is_ready():
-        raise HTTPException(503, detail="Kafka publisher unavailable")
-    return {"status": "ready"}
+    healthy = database and kafka
+    if not healthy:
+        response.status_code = 503
+    response.headers["Cache-Control"] = "no-store"
+    return HealthCheck(
+        title=state.settings.APP_TITLE,
+        description=state.settings.APP_DESCRIPTION,
+        version=state.settings.APP_VERSION,
+        status="healthy" if healthy else "unhealthy",
+        database=database,
+        kafka=kafka,
+    )

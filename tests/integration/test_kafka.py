@@ -242,11 +242,16 @@ async def outage(settings):
 
 async def test_concurrent_recovery(outage, app, client, auth, broker, reader, settings):
     async with asyncio.timeout(30):
-        assert (await client.get("/health-check")).status_code == 200
-        assert (await client.get("/health-check/kafka")).status_code == 503
+        health = await client.get("/health-check")
+        assert health.status_code == 503
+        assert health.json()["database"] is True
+        assert health.json()["kafka"] is False
+        assert (await client.get("/api/v1/auth/me", headers=auth)).status_code == 200
         response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
         assert response.status_code == 503
         settings.KAFKA_BOOTSTRAP_SERVERS = broker
         message = await publish(app, client, auth)
-        assert (await client.get("/health-check/kafka")).status_code == 200
+        health = await client.get("/health-check")
+        assert health.status_code == 200
+        assert health.json()["kafka"] is True
         await assert_delivery(reader, settings, outage, message)

@@ -54,6 +54,8 @@ services:
         depends_on:
           pg-db:
             condition: service_healthy
+          kafka:
+            condition: service_started
           jaeger:
             condition: service_started
         ports:
@@ -71,6 +73,8 @@ services:
         depends_on:
           pg-db:
             condition: service_healthy
+          kafka:
+            condition: service_started
           jaeger:
             condition: service_started
         ports:

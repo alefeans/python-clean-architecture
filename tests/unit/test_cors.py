@@ -55,7 +55,7 @@ def test_disabled(monkeypatch):
     "origin", [ORIGINS[0], "https://my-app.example.com", "https://a.test.org:8443"]
 )
 def test_allowed(client, origin):
-    response = client.get("/health-check", headers={"Origin": origin})
+    response = client.get("/openapi.json", headers={"Origin": origin})
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == origin
     assert "access-control-allow-credentials" not in response.headers
@@ -75,7 +75,7 @@ def test_allowed(client, origin):
     ],
 )
 def test_denied(client, origin):
-    response = client.get("/health-check", headers={"Origin": origin})
+    response = client.get("/openapi.json", headers={"Origin": origin})
     assert "access-control-allow-origin" not in response.headers
 
 

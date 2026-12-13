@@ -91,6 +91,17 @@ For single operations, use the repository directly (see `DeleteUserUsecase`).
 
 ## Implementation Details
 
+### Q: What does the health check verify?
+
+Use `GET /health-check` for readiness. It replaces `/health-check/kafka` and
+changes the old static status to `healthy` (200) or `unhealthy` (503).
+The API runs PostgreSQL `SELECT 1` and checks the Kafka publisher and topic
+in parallel, allowing three seconds per check. Kafka results are shared for
+two seconds. A 200 does not guarantee a future write or worker delivery.
+
+A Kafka outage makes the API unready even while user routes can still work.
+Avoid using this signal to restart the API during a dependency outage.
+
 ### Q: How do I publish another event type?
 
 Define a payload DTO and pass an `Event[YourPayload]` to the `EventPublisher`
