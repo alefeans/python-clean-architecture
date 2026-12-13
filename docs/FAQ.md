@@ -224,35 +224,48 @@ OAuth2 + JWT implementation:
 2. System validates and returns JWT access token
 3. Protected endpoints require `Authorization: Bearer <token>` header
 
+Logging in:
+
 ```mermaid
 sequenceDiagram
     autonumber
     actor Client
-    participant API as API router
-    participant Auth as AuthenticateUserUsecase
-    participant Get as GetUserUsecase
-    participant JWT as JWTProvider
+    participant Router as API router
+    participant Login as AuthenticateUserUsecase
+    participant Tokens as JWTProvider
     participant DB as Postgres
 
-    Client->>API: POST /api/v1/auth/token with username and password
-    API->>Auth: execute(email, password)
-    Auth->>DB: get_by_email(email)
-    Note over Auth: hasher.verify(password, hash)
+    Client->>Router: POST /api/v1/auth/token
+    Router->>Login: execute(email, password)
+    Login->>DB: get_by_email(email)
+    Note over Login: verify password hash
     alt invalid credentials
-        API-->>Client: 401 Unauthorized
-    else valid
-        API->>JWT: create_access_token(sub=user_id)
-        API-->>Client: 200 access_token
+        Router-->>Client: 401 Unauthorized
+    else valid credentials
+        Router->>Tokens: create access token for user_id
+        Router-->>Client: 200 access_token
     end
+```
 
-    Client->>API: GET /api/v1/auth/me with Bearer token
-    API->>JWT: get_sub(token)
-    API->>Get: execute(user_id)
-    Get->>DB: get_by_id(user_id)
+Calling a protected endpoint:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant Router as API router
+    participant Tokens as JWTProvider
+    participant Lookup as GetUserUsecase
+    participant DB as Postgres
+
+    Client->>Router: GET /api/v1/auth/me with bearer token
+    Router->>Tokens: get_sub(token)
+    Router->>Lookup: execute(user_id)
+    Lookup->>DB: get_by_id(user_id)
     alt bad token or unknown user
-        API-->>Client: 401 Unauthorized
+        Router-->>Client: 401 Unauthorized
     else valid token
-        API-->>Client: 200 user
+        Router-->>Client: 200 user
     end
 ```
 
