@@ -207,20 +207,19 @@ make watch-integration-tests # Watch integration tests only
 
 ## Kafka sample
 
-Start the API and worker, then wait for the API to become healthy. With curl
-and jq installed, register once and publish a message. **The worker logs the
+Start the API and worker. Once `/health-check/kafka` returns 200, use curl and jq
+to register once and publish up to 100,000 characters. **The worker logs the
 full text. Keep secrets out of messages.**
 
 ```sh
 docker compose up -d --build app worker
-docker compose ps
-
 url=http://localhost:8080
+curl -fsS "$url/health-check/kafka"
 curl -fsS "$url/api/v1/users" -H 'Content-Type: application/json' \
   -d '{"name":"Sample","email":"sample@example.com","password":"sample-pass"}'
 token=$(curl -fsS "$url/api/v1/auth/token" \
   -d 'username=sample@example.com&password=sample-pass' | jq -er .access_token)
-id=$(curl -fsS "$url/v1/messages" -H "Authorization: Bearer $token" \
+id=$(curl -fsS "$url/api/v1/messages" -H "Authorization: Bearer $token" \
   -H 'Content-Type: application/json' -d '{"text":"hello"}' | jq -er .id)
 docker compose logs -f worker | grep -F "$id"
 ```

@@ -1,5 +1,7 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from time import monotonic
 from typing import Any, Final
 
 from aiokafka import AIOKafkaProducer
@@ -24,13 +26,21 @@ TOPIC_PARTITIONS: Final = 1
 TOPIC_REPLICATION_FACTOR: Final = 1
 
 
-async def ensure_topic(settings: Settings) -> None:
+@asynccontextmanager
+async def admin_client(settings: Settings) -> AsyncGenerator[AIOKafkaAdminClient]:
     admin = AIOKafkaAdminClient(
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
         request_timeout_ms=REQUEST_TIMEOUT_MS,
     )
     try:
         await admin.start()
+        yield admin
+    finally:
+        await admin.close()
+
+
+async def ensure_topic(settings: Settings) -> None:
+    async with admin_client(settings) as admin:
         topic = NewTopic(
             settings.KAFKA_TOPIC,
             num_partitions=TOPIC_PARTITIONS,
@@ -40,18 +50,20 @@ async def ensure_topic(settings: Settings) -> None:
         [(name, code, *details)] = response.get_item("topic_errors")
         if code and code != TopicAlreadyExistsError.errno:
             raise for_code(code)(name, *details)
-    finally:
-        await admin.close()
 
 
 async def run_with_retry(settings: Settings, operation: Callable[[], Awaitable[None]]) -> None:
     delay = INITIAL_RETRY_DELAY_SECONDS
     while True:
+        started = None
         try:
             await ensure_topic(settings)
+            started = monotonic()
             await operation()
             return
         except (KafkaError, OSError) as exc:
+            if started is not None and monotonic() - started >= MAX_RETRY_DELAY_SECONDS:
+                delay = INITIAL_RETRY_DELAY_SECONDS
             logger.warning("kafka_retry", error=type(exc).__name__, delay=delay)
             await asyncio.sleep(delay)
             delay = min(delay * RETRY_MULTIPLIER, MAX_RETRY_DELAY_SECONDS)
@@ -62,6 +74,18 @@ class KafkaPublisher:
         self.settings = settings
         self.producer: AIOKafkaProducer | None = None
         self.ready = asyncio.Event()
+
+    async def is_ready(self) -> bool:
+        if not self.ready.is_set():
+            return False
+        try:
+            async with (
+                asyncio.timeout(ACK_TIMEOUT_SECONDS),
+                admin_client(self.settings) as admin,
+            ):
+                return self.settings.KAFKA_TOPIC in await admin.list_topics()
+        except KafkaError, OSError:
+            return False
 
     async def run(self) -> None:
         await run_with_retry(self.settings, self._serve)

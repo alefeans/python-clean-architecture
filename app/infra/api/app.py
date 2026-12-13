@@ -9,7 +9,6 @@ from app.config import DNS_LABEL, Env, Settings
 from app.infra.api.extensions import validation_exception_handler
 from app.infra.api.lifespan import lifespan
 from app.infra.api.routers import root, v1
-from app.infra.api.routers.v1 import message
 from app.logger import configure_logging
 from app.telemetry import configure_tracing
 
@@ -39,7 +38,6 @@ def create_instance(settings: Settings) -> FastAPI:
 
 def register_routers(app: FastAPI) -> FastAPI:
     app.include_router(root.router)
-    app.include_router(message.router, prefix="/v1")
     app.include_router(v1.router, prefix="/api/v1")
     return app
 

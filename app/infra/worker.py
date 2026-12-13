@@ -47,8 +47,6 @@ async def consume(settings: Settings) -> None:
                     or event.version != MessagePublished.VERSION
                 ):
                     raise ValueError("Unsupported event type or version")
-                if not event.payload.text.strip():
-                    raise ValueError("Blank text")
             except ValueError:
                 logger.warning(
                     "invalid_message",

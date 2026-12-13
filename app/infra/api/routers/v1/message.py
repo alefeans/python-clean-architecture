@@ -1,9 +1,8 @@
-import re
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
 
+from app.core.dtos.message import PublishRequest
 from app.core.exceptions import PublicationError
 from app.infra.api.dependencies.auth import CurrentUser
 from app.infra.api.dependencies.usecases.message import PublishMessage
@@ -11,11 +10,7 @@ from app.infra.api.dependencies.usecases.message import PublishMessage
 router = APIRouter()
 
 
-class PublishRequest(BaseModel):
-    text: str = Field(pattern=re.compile(r"\S"))
-
-
-@router.post("/messages", status_code=202, tags=["Messages"])
+@router.post("", status_code=202)
 async def publish(
     dto: PublishRequest, user: CurrentUser, usecase: PublishMessage
 ) -> dict[str, UUID]:

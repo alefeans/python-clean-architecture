@@ -138,3 +138,18 @@ def test_worker_propagates_output_failure():
     )
     with pytest.raises(OSError):
         worker.WorkerStreamHandler(stream).handle(record)
+
+
+async def test_retry_delay_resets_after_healthy_session(settings):
+    from unittest.mock import call, patch
+
+    from app.infra import kafka
+
+    operation = AsyncMock(side_effect=[KafkaConnectionError, KafkaConnectionError, None])
+    with (
+        patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
+        patch.object(kafka, "monotonic", side_effect=[0, 0, 1, 61, 62]),
+        patch.object(asyncio, "sleep", new_callable=AsyncMock) as sleep,
+    ):
+        await kafka.run_with_retry(settings, operation)
+    assert sleep.await_args_list == [call(kafka.INITIAL_RETRY_DELAY_SECONDS)] * 2

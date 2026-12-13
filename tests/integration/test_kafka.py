@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from testcontainers.core.container import DockerContainer
+from testcontainers.core.image import DockerImage
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from app.infra import worker
@@ -27,7 +28,8 @@ def broker():
         port = sock.getsockname()[1]
     servers = f"127.0.0.1:{port}"
     with (
-        DockerContainer("apache/kafka-native:3.9.3-rc1")
+        DockerImage("docker/kafka") as image,
+        DockerContainer(str(image))
         .with_bind_ports(9092, port)
         .with_envs(
             KAFKA_NODE_ID="1",
@@ -87,7 +89,7 @@ TEXT = "café\n{}"
 
 async def publish(app, client, auth):
     await app.state.publisher.ready.wait()
-    response = await client.post("/v1/messages", headers=auth, json={"text": TEXT})
+    response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
     assert response.status_code == 202
     message_id = str(UUID(response.json()["id"]))
     assert response.json() == {"id": message_id}
@@ -110,18 +112,37 @@ async def test_producer_alone(app, client, auth, reader, settings):
         assert await reader.end_offsets([partition]) == {partition: 1}
 
 
+async def test_maximum_escaped_text_fits_in_one_record(app, client, auth):
+    async with asyncio.timeout(20):
+        await app.state.publisher.ready.wait()
+        response = await client.post(
+            "/api/v1/messages", headers=auth, json={"text": "\x00" * 100_000}
+        )
+        assert response.status_code == 202
+
+
 async def test_invalid_requests(app, client, auth, reader, settings):
     async with asyncio.timeout(20):
         await app.state.publisher.ready.wait()
         for headers in ({}, {"Authorization": "Bearer invalid"}):
-            response = await client.post("/v1/messages", headers=headers, json={"text": TEXT})
+            response = await client.post(
+                "/api/v1/messages", headers=headers, json={"text": TEXT}
+            )
             assert response.status_code == 401
-        for body in ({}, {"text": " \n"}, {"text": "\x1c"}, {"text": 1}, {"text": None}):
-            response = await client.post("/v1/messages", headers=auth, json=body)
+        for body in (
+            {},
+            {"text": " \n"},
+            {"text": "\x1c"},
+            {"text": 1},
+            {"text": None},
+            {"text": "a" * 100_001},
+            {"text": "a" * 1_100_000},
+        ):
+            response = await client.post("/api/v1/messages", headers=auth, json=body)
             assert response.status_code == 422
         me = await client.get("/api/v1/auth/me", headers=auth)
         assert (await client.delete(f"/api/v1/users/{me.json()['id']}")).status_code == 204
-        response = await client.post("/v1/messages", headers=auth, json={"text": TEXT})
+        response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
         assert response.status_code == 401
         partition = TopicPartition(settings.KAFKA_TOPIC, 0)
         assert await reader.end_offsets([partition]) == {partition: 0}
@@ -219,8 +240,10 @@ async def outage(settings):
 async def test_concurrent_recovery(outage, app, client, auth, broker, reader, settings):
     async with asyncio.timeout(30):
         assert (await client.get("/health-check")).status_code == 200
-        response = await client.post("/v1/messages", headers=auth, json={"text": TEXT})
+        assert (await client.get("/health-check/kafka")).status_code == 503
+        response = await client.post("/api/v1/messages", headers=auth, json={"text": TEXT})
         assert response.status_code == 503
         settings.KAFKA_BOOTSTRAP_SERVERS = broker
         message = await publish(app, client, auth)
+        assert (await client.get("/health-check/kafka")).status_code == 200
         await assert_delivery(reader, settings, outage, message)

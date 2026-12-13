@@ -5,7 +5,7 @@ volumes:
     driver: local
 
 networks:
-  pg-network:
+  app-network:
     driver: bridge
 
 services:
@@ -59,7 +59,7 @@ services:
         ports:
           - "8080:8080"
         networks:
-          - pg-network
+          - app-network
 
     # Development app (with hot reload)
     app-dev:
@@ -76,7 +76,7 @@ services:
         ports:
           - "8080:8080"
         networks:
-          - pg-network
+          - app-network
 
     # Testing services (use dev image with all dependencies)
     tests:
@@ -93,7 +93,7 @@ services:
           TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
-          - pg-network
+          - app-network
 
     # Watch mode services (use dev image for fast feedback)
     watch:
@@ -106,7 +106,7 @@ services:
           TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
-          - pg-network
+          - app-network
 
     watch-unit:
         <<: *dev-base
@@ -116,7 +116,7 @@ services:
           ENV: "test"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
-          - pg-network
+          - app-network
 
     watch-integration:
         <<: *dev-base
@@ -128,16 +128,16 @@ services:
           TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
-          - pg-network
+          - app-network
 
     kafka:
-        image: apache/kafka-native:3.9.3-rc1
+        build: ./docker/kafka
         healthcheck:
           test: ["CMD", "bash", "-c", "true > /dev/tcp/localhost/9092"]
           interval: 2s
           timeout: 2s
           retries: 30
-        networks: [pg-network]
+        networks: [app-network]
         environment:
           KAFKA_NODE_ID: "1"
           KAFKA_PROCESS_ROLES: "broker,controller"
@@ -156,7 +156,7 @@ services:
         healthcheck:
           disable: true
         depends_on: [kafka]
-        networks: [pg-network]
+        networks: [app-network]
 
     pg-db:
         hostname: pg-db
@@ -169,7 +169,7 @@ services:
           - ./scripts/pg:/docker-entrypoint-initdb.d
           - pg-db-data:/var/lib/postgresql
         networks:
-          - pg-network
+          - app-network
         healthcheck:
           test: ["CMD-SHELL", "pg_isready"]
           interval: 5s
@@ -182,7 +182,7 @@ services:
         ports:
           - "16686:16686"
         networks:
-          - pg-network
+          - app-network
 
     pg-admin:
         hostname: pg-admin
@@ -197,4 +197,4 @@ services:
         depends_on:
           - pg-db
         networks:
-          - pg-network
+          - app-network
