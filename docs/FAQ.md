@@ -72,8 +72,7 @@ class UserRepo(Protocol):
 
 class UserUnitOfWork(UnitOfWork, Protocol):
     user_repo: UserRepo
-
-    def enqueue(self, event: Event[UserCreated]) -> None: ...
+    outbox: OutboxWriter
 ```
 
 The domain defines the interface, infrastructure implements it.
@@ -87,12 +86,17 @@ and rolls back on failure. A lookup only needs a repository.
 
 ### Q: How does the transactional outbox work?
 
-1. Registration inserts a user and a row in `outbox_events`. The event carries
-   a stable UUID, type `user.created`, version 1 and only `user_id` in its payload.
-2. The [relay](../app/infra/outbox.py) locks one pending row with
-   `FOR UPDATE SKIP LOCKED`. Other replicas can work on different rows.
-3. The relay holds the lock through a bounded Kafka send and deletes the row
-   after acknowledgement. A failure rolls back the transaction before retry.
+1. Registration calls `uow.user_repo.save(user)` and `uow.outbox.enqueue(event)`.
+   Both repositories share one database session. The `user.created` v1 event
+   carries a stable UUID and only `user_id` in its payload.
+2. The [relay](../app/infra/outbox.py) starts a fresh unit of work for each
+   [dispatch](../app/core/usecases/dispatch_outbox_event.py). Registration can
+   only enqueue. The relay's [port](../app/core/ports/outbox.py) lets it claim
+   and remove pending events.
+3. The [repository](../app/infra/db/repositories/outbox.py) locks one row with
+   `FOR UPDATE SKIP LOCKED` so other replicas can work on different rows.
+   The use case waits for broker acknowledgement before removing the event.
+   A failed send rolls back the transaction before retry.
 
 Delivery is at least once. A crash after acknowledgement but before commit can
 repeat the same event. Consumers should deduplicate by event ID. Concurrent

@@ -1,8 +1,7 @@
 from typing import Protocol
 
-from app.core.dtos.event import Event
-from app.core.dtos.user import UserCreated
 from app.core.entities.user import User
+from app.core.ports.outbox import OutboxWriter
 from app.core.ports.unit_of_work import UnitOfWork
 from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
@@ -68,7 +67,4 @@ class UserUnitOfWork(UnitOfWork, Protocol):
     """Unit of Work protocol for user operations."""
 
     user_repo: UserRepo
-
-    def enqueue(self, event: Event[UserCreated]) -> None:
-        """Stage a user event in the same transaction as the user."""
-        ...
+    outbox: OutboxWriter

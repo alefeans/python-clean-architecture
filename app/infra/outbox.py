@@ -7,43 +7,18 @@ from typing import Final
 
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlmodel import col, select
 
 from app.config import Settings, get_settings
-from app.core.dtos.event import Event
 from app.core.exceptions import PublicationError
-from app.core.ports.event import EventPublisher
+from app.core.usecases.dispatch_outbox_event import DispatchOutboxEventUsecase
 from app.infra.db import SessionMaker, create_sessionmaker
-from app.infra.db.models.outbox import OutboxEvent
+from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork
 from app.infra.kafka import KafkaPublisher
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
 POLL_SECONDS: Final = 1
 RETRY_SECONDS: Final = 5
-
-
-async def dispatch_one(sessions: SessionMaker, publisher: EventPublisher) -> bool:
-    """Hold one row lock through the bounded send. Rollback leaves the event pending."""
-    async with sessions.begin() as session:
-        statement = (
-            select(OutboxEvent)
-            .order_by(col(OutboxEvent.created_at), col(OutboxEvent.id))
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        )
-        row = (await session.exec(statement)).first()
-        if row is None:
-            return False
-
-        event = Event(
-            id=row.id, event_type=row.event_type, version=row.version, payload=row.payload
-        )
-        await publisher.publish(event)
-        await session.delete(row)
-
-    logger.info("outbox_published", event_id=str(event.id), event_type=event.event_type)
-    return True
 
 
 async def relay(settings: Settings, sessions: SessionMaker) -> None:
@@ -55,8 +30,14 @@ async def relay(settings: Settings, sessions: SessionMaker) -> None:
         await publisher.ready.wait()
         while True:
             try:
-                if not await dispatch_one(sessions, publisher):
+                uow = OutboxUnitOfWork(sessions())
+                event = await DispatchOutboxEventUsecase(uow, publisher).execute()
+                if event is None:
                     await asyncio.sleep(POLL_SECONDS)
+                else:
+                    logger.info(
+                        "outbox_published", event_id=str(event.id), event_type=event.event_type
+                    )
             except (PublicationError, DBAPIError, OSError) as exc:
                 logger.warning("outbox_retry", error=type(exc).__name__)
                 await asyncio.sleep(RETRY_SECONDS)

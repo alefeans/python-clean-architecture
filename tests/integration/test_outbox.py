@@ -6,12 +6,17 @@ import pytest
 from sqlmodel import select
 
 from app.core.exceptions import PublicationError
+from app.core.usecases.dispatch_outbox_event import DispatchOutboxEventUsecase
 from app.infra.db.models.outbox import OutboxEvent
 from app.infra.db.models.user import User
+from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork
 from app.infra.db.unit_of_work.user import UserUnitOfWork
-from app.infra.outbox import dispatch_one
 
 USER = {"name": "Ada", "email": "ada@example.com", "password": "sample-pass"}
+
+
+async def dispatch_one(sessions, publisher):
+    return await DispatchOutboxEventUsecase(OutboxUnitOfWork(sessions()), publisher).execute()
 
 
 async def pending(app):
@@ -79,3 +84,21 @@ async def test_relay_skips_locked_row_and_cancellation_releases_it(client, app):
         task.cancel()
     assert await dispatch_one(sessions, second)
     assert first.publish.await_args == second.publish.await_args
+
+
+async def test_commit_failure_after_ack_releases_lock_for_redelivery(client, app):
+    await client.post("/api/v1/users", json=USER)
+    sessions = app.state.sessionmaker
+    publisher = AsyncMock()
+    uow = OutboxUnitOfWork(sessions())
+    with (
+        patch.object(uow, "commit", side_effect=RuntimeError("commit failed")),
+        pytest.raises(RuntimeError, match="commit failed"),
+    ):
+        await DispatchOutboxEventUsecase(uow, publisher).execute()
+    delivered = await dispatch_one(sessions, publisher)
+    assert delivered is not None
+    assert [attempt.args[0] for attempt in publisher.publish.await_args_list] == [
+        delivered
+    ] * 2
+    assert not await pending(app)
