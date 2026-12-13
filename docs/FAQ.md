@@ -72,35 +72,60 @@ class UserRepo(Protocol):
 
 class UserUnitOfWork(UnitOfWork, Protocol):
     user_repo: UserRepo
+    outbox: OutboxWriter
 ```
 
 The domain defines the interface, infrastructure implements it.
 
 ### Q: When should I use Unit of Work pattern?
 
-Use UoW when you need to coordinate multiple repository operations in a single transaction:
+Use a unit of work when writes need to succeed or fail together.
+[CreateUserUsecase](../app/core/usecases/user/create_user.py) stages both
+writes inside `async with self.uow`. The context manager commits on success
+and rolls back on failure. A lookup only needs a repository.
 
-```python
-async with uow:
-    user = await uow.user_repo.get_by_id(user_id)
-    # Multiple operations...
-    await uow.commit()  # All succeed or all fail
-```
+### Q: How does the transactional outbox work?
 
-For single operations, use the repository directly (see `DeleteUserUsecase`).
+1. Registration calls `uow.user_repo.save(user)` and `uow.outbox.enqueue(event)`.
+   Both repositories share one database session. The `user.created` v1 event
+   carries a stable UUID and only `user_id` in its payload.
+2. The [relay](../app/infra/outbox.py) starts a fresh unit of work for each
+   [dispatch](../app/core/usecases/dispatch_outbox_event.py). Registration can
+   only enqueue. The relay's [port](../app/core/ports/outbox.py) lets it claim
+   and remove pending events.
+3. The [repository](../app/infra/db/repositories/outbox.py) locks one row with
+   `FOR UPDATE SKIP LOCKED` so other replicas can work on different rows.
+   The use case waits for broker acknowledgement before removing the event.
+   A failed send rolls back the transaction before retry.
+
+Delivery is at least once. A crash after acknowledgement but before commit can
+repeat the same event. Consumers should deduplicate by event ID. Concurrent
+relays can publish out of order. Monitor the row count and oldest `created_at`
+during outages. Stop new writes and drain the table before downgrading.
+
+A single relay retries the oldest row first. If one event always fails, it
+blocks later events even after Compose restarts the relay. Inspect the oldest
+row and fix the publication error. For production, consider parking repeatedly
+failing events for investigation and replay after a bounded number of retries.
+
+For a local run, apply `uv run alembic upgrade head` and start
+`uv run python -m app.infra.outbox` with the API's database and broker settings.
 
 ## Implementation Details
 
-### Q: What does the health check verify?
+### Q: Which health check should I use?
 
-Use `GET /health-check` for readiness. It replaces `/health-check/kafka` and
-changes the old static status to `healthy` (200) or `unhealthy` (503).
+Docker uses `GET /health-check/live` to check that the API can respond.
+It stays healthy during a dependency outage, avoiding unnecessary restarts.
+
+Use `GET /health-check/ready` for traffic routing. It replaces the old
+`/health-check` and `/health-check/kafka` probes. It returns `healthy` (200)
+only when both checks pass and `unhealthy` (503) otherwise.
 The API runs PostgreSQL `SELECT 1` and checks the Kafka publisher and topic
 in parallel, allowing three seconds per check. Kafka results are shared for
 two seconds. A 200 does not guarantee a future write or worker delivery.
 
 A Kafka outage makes the API unready even while user routes can still work.
-Avoid using this signal to restart the API during a dependency outage.
 
 ### Q: How do I publish another event type?
 
@@ -112,8 +137,12 @@ port. The Kafka adapter serializes the envelope. For example, the
 {"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64","event_type":"message.published","version":1,"payload":{"text":"hello"}}
 ```
 
-Give each independent consumer its own stable group. The sample worker accepts
-only `message.published` version 1 and skips unsupported or malformed records.
+Give each independent consumer its own stable group. The [worker](../app/infra/worker.py)
+decodes the record and calls [HandleMessagePublishedUsecase](../app/core/usecases/handle_message_published.py).
+The use case accepts `message.published` v1 and passes the ID and text to the
+[MessageRecorder port](../app/core/ports/message.py). The
+[logging adapter](../app/infra/message_recorder.py) writes structured fields.
+A recording failure prevents the worker from committing the offset.
 
 ### Q: What does HTTP 202 guarantee?
 

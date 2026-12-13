@@ -29,6 +29,7 @@ class Env(StrEnum):
 class Settings(BaseSettings):
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
     KAFKA_TOPIC: str = "sample-messages"
+    KAFKA_USER_TOPIC: str = "user-events"
     KAFKA_GROUP_ID: str = "sample-logger"
     CORS_ALLOW_ORIGINS: list[Annotated[str, AfterValidator(validate_origin)]] = []
     ENV: Env = Env.DEV

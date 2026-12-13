@@ -5,7 +5,7 @@ from typing import Any, Final
 
 from fastapi import APIRouter, Request, Response
 
-from app.infra.api.dependencies.user import Sessions
+from app.infra.api.dependencies.database import Sessions
 from app.infra.db import database_ready
 from app.logger import setup_logger
 
@@ -34,22 +34,26 @@ async def probe(name: str, check: Coroutine[Any, Any, bool]) -> bool:
         logger.warning("health_check_timeout", dependency=name)
         return False
     finally:
-        # A stalled database can delay cancellation while the driver closes the connection.
+        # asyncio.timeout waits for driver cleanup, which can outlast the HTTP deadline.
+        # Keep cancelled tasks alive until their connections finish closing.
         if not task.done():
             _cleaning_up.add(task)
             task.add_done_callback(_cleaning_up.discard)
             task.cancel()
 
 
+@router.get("/health-check/live", tags=["Health Check"], summary="Check API liveness")
+async def liveness() -> dict[str, str]:
+    return {"status": "alive"}
+
+
 @router.get(
-    "/health-check",
+    "/health-check/ready",
     tags=["Health Check"],
     summary="Check PostgreSQL and Kafka readiness",
     responses={503: {"model": HealthCheck, "description": "A dependency is unavailable"}},
 )
-async def health_check(
-    request: Request, response: Response, sessions: Sessions
-) -> HealthCheck:
+async def readiness(request: Request, response: Response, sessions: Sessions) -> HealthCheck:
     state = request.app.state
     database, kafka = await asyncio.gather(
         probe("database", database_ready(sessions)),

@@ -22,7 +22,7 @@ This template provides a solid foundation that can be easily extended for any do
 - Database: [Postgres](https://www.postgresql.org/)
 - Database migrations: [Alembic](https://alembic.sqlalchemy.org/en/latest/)
 - ORM: [SQLModel](https://sqlmodel.tiangolo.com/)
-- [Apache Kafka](https://kafka.apache.org/) with [aiokafka](https://aiokafka.readthedocs.io/en/stable/) for asynchronous publishing and consumption
+- Messaging: [Apache Kafka](https://kafka.apache.org/) with [aiokafka](https://aiokafka.readthedocs.io/en/stable/)
 - Password hashing: [pwdlib](https://frankie567.github.io/pwdlib/) (Argon2)
 - Authentication: [OAuth2 + JWT (PyJWT)](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
 - Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Kafka and Postgres, with schema built from migrations)
@@ -146,7 +146,10 @@ make docker-up          # Production Docker setup
 make docker-up-dev      # Development Docker setup with hot reload
 ```
 
-Compose starts Kafka with the API. `GET /health-check` returns `200` when
+Compose starts Kafka with the API. Docker checks `GET /health-check/live`,
+which returns `200` without contacting external services.
+
+Use `GET /health-check/ready` to route traffic. It returns `200` when
 PostgreSQL and Kafka are ready or `503` if either check fails. Inspect the
 `database` and `kafka` booleans to see which dependency needs attention.
 
@@ -209,16 +212,28 @@ make watch-unit-tests      # Watch unit tests only
 make watch-integration-tests # Watch integration tests only
 ```
 
+## User creation and the transactional outbox
+
+`POST /api/v1/users` saves the user and a pending `user.created` event in one
+Postgres transaction. A 201 means both writes committed, even if Kafka is down.
+The other user routes stay independent of messaging.
+
+Run `docker compose up -d --build app outbox` and register a user with the
+example below. Follow delivery with `docker compose logs -f outbox`. The relay
+publishes to `KAFKA_USER_TOPIC` (default `user-events`), separate from the text
+sample. Without the relay, pending events accumulate. See the
+[outbox walkthrough](docs/FAQ.md#q-how-does-the-transactional-outbox-work).
+
 ## Kafka sample
 
-Start the API and worker. Once `/health-check` returns 200, use curl and jq
+Start the API and worker. Once `/health-check/ready` returns 200, use curl and jq
 to register once and publish up to 100,000 characters. **The worker logs the
 full text. Keep secrets out of messages.**
 
 ```sh
 docker compose up -d --build app worker
 url=http://localhost:8080
-curl -fsS "$url/health-check"
+curl -fsS "$url/health-check/ready"
 curl -fsS "$url/api/v1/users" -H 'Content-Type: application/json' \
   -d '{"name":"Sample","email":"sample@example.com","password":"sample-pass"}'
 token=$(curl -fsS "$url/api/v1/auth/token" \

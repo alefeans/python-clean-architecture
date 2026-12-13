@@ -25,7 +25,7 @@ async def test_stalled_dependencies_time_out_together(monkeypatch):
     request.app.state.publisher.is_ready = lambda: stall("kafka")
     async with asyncio.timeout(1):
         response = Mock(headers={})
-        health = await root.health_check(request, response, Mock())
+        health = await root.readiness(request, response, Mock())
     assert overlap.is_set()
     assert not active
     assert response.status_code == 503
