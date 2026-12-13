@@ -1,8 +1,11 @@
+import re
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-from app.config import Env, Settings
+from app.config import DNS_LABEL, Env, Settings
 from app.infra.api.extensions import validation_exception_handler
 from app.infra.api.lifespan import lifespan
 from app.infra.api.routers import root, v1
@@ -19,6 +22,17 @@ def create_instance(settings: Settings) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    if origins := settings.CORS_ALLOW_ORIGINS:
+        patterns = [
+            re.escape(origin).replace(r"\*", DNS_LABEL) for origin in origins if "*" in origin
+        ]
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=[origin for origin in origins if "*" not in origin],
+            allow_origin_regex="|".join(patterns) or None,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
     return app
 
 

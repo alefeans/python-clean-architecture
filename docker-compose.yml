@@ -18,6 +18,7 @@ services:
           dockerfile: Dockerfile
         environment: &env
             ENV: "dev"
+            CORS_ALLOW_ORIGINS: "${CORS_ALLOW_ORIGINS:-[]}"
             LOG_LEVEL: "DEBUG"
             DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_dev"
             PYTHONDONTWRITEBYTECODE: 1
