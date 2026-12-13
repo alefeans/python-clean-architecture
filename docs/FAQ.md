@@ -101,8 +101,12 @@ port. The Kafka adapter serializes the envelope. For example, the
 {"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64","event_type":"message.published","version":1,"payload":{"text":"hello"}}
 ```
 
-Give each independent consumer its own stable group. The sample worker accepts
-only `message.published` version 1 and skips unsupported or malformed records.
+Give each independent consumer its own stable group. The [worker](../app/infra/worker.py)
+decodes the record and calls [HandleMessagePublishedUsecase](../app/core/usecases/handle_message_published.py).
+The use case accepts `message.published` v1 and passes the ID and text to the
+[MessageRecorder port](../app/core/ports/message.py). The
+[logging adapter](../app/infra/message_recorder.py) writes structured fields.
+A recording failure prevents the worker from committing the offset.
 
 ### Q: What does HTTP 202 guarantee?
 
