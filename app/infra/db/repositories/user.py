@@ -45,7 +45,7 @@ class UserRepo:
         )
 
     async def save(self, user: User) -> None:
-        """Save user (for backward compatibility)."""
+        """Stage a new user in the session. The unit of work commits it."""
         db_user = DBUser(
             id=user.id.value,
             name=user.name,

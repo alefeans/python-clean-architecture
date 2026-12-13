@@ -13,7 +13,7 @@ class OutboxRepository:
     def __init__(self, session: DBSession) -> None:
         self.session = session
 
-    def enqueue(self, event: Event[UserCreated]) -> None:
+    async def enqueue(self, event: Event[UserCreated]) -> None:
         self.session.add(
             OutboxEvent(
                 id=event.id,

@@ -52,7 +52,7 @@ class CreateUserUsecase:
             )
 
             await self.uow.user_repo.save(user)
-            self.uow.outbox.enqueue(
+            await self.uow.outbox.enqueue(
                 Event(
                     id=ID.generate().value,
                     event_type=UserCreated.EVENT_TYPE,

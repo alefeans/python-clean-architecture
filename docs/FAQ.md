@@ -134,7 +134,7 @@ sequenceDiagram
 
 #### 2. Relay
 
-The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send.
+The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/outbox/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send.
 
 ```mermaid
 sequenceDiagram

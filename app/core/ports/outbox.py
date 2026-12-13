@@ -7,7 +7,7 @@ from app.core.ports.unit_of_work import UnitOfWork
 
 
 class OutboxWriter(Protocol):
-    def enqueue(self, event: Event[UserCreated]) -> None:
+    async def enqueue(self, event: Event[UserCreated]) -> None:
         """Stage the event in the caller's transaction."""
         ...
 
