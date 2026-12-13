@@ -1,19 +1,12 @@
 from collections.abc import AsyncGenerator
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends
 
 from app.core.ports import user
-from app.infra.db import SessionMaker
+from app.infra.api.dependencies.database import Sessions
 from app.infra.db.repositories.user import UserRepo
 from app.infra.db.unit_of_work.user import user_uow_factory
-
-
-def get_sessionmaker(request: Request) -> SessionMaker:
-    return request.app.state.sessionmaker
-
-
-Sessions = Annotated[SessionMaker, Depends(get_sessionmaker)]
 
 
 async def get_user_repo(sessions: Sessions) -> AsyncGenerator[user.UserRepo]:

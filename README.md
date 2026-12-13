@@ -132,7 +132,7 @@ make pre-commit-run
 ⚠️ If not using Docker, remember to run the [init.sql](scripts/pg/init.sql) in your local database before running the application.
 
 ```sh
-# Local development (requires local PostgreSQL)
+# Local development (requires PostgreSQL and Kafka for full readiness)
 uv run alembic upgrade head && uv run fastapi dev --port 8080
 
 # with Docker - Production build (optimized image)
@@ -145,6 +145,13 @@ docker compose up app-dev pg-db -d
 make docker-up          # Production Docker setup
 make docker-up-dev      # Development Docker setup with hot reload
 ```
+
+Compose starts Kafka with the API. Docker checks `GET /health-check/live`,
+which returns `200` without contacting external services.
+
+Use `GET /health-check/ready` to route traffic. It returns `200` when
+PostgreSQL and Kafka are ready or `503` if either check fails. Inspect the
+`database` and `kafka` booleans to see which dependency needs attention.
 
 Then, open the browser on [http://localhost:8080/docs](http://localhost:8080/docs) to see the OpenAPI docs. With Docker, traces are available in Jaeger at [http://localhost:16686](http://localhost:16686) (set `OTEL_EXPORTER_OTLP_ENDPOINT` to export them elsewhere):
 
@@ -219,14 +226,14 @@ sample. Without the relay, pending events accumulate. See the
 
 ## Kafka sample
 
-Start the API and worker. Once `/health-check/kafka` returns 200, use curl and jq
+Start the API and worker. Once `/health-check/ready` returns 200, use curl and jq
 to register once and publish up to 100,000 characters. **The worker logs the
 full text. Keep secrets out of messages.**
 
 ```sh
 docker compose up -d --build app worker
 url=http://localhost:8080
-curl -fsS "$url/health-check/kafka"
+curl -fsS "$url/health-check/ready"
 curl -fsS "$url/api/v1/users" -H 'Content-Type: application/json' \
   -d '{"name":"Sample","email":"sample@example.com","password":"sample-pass"}'
 token=$(curl -fsS "$url/api/v1/auth/token" \

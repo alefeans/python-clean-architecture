@@ -113,6 +113,20 @@ For a local run, apply `uv run alembic upgrade head` and start
 
 ## Implementation Details
 
+### Q: Which health check should I use?
+
+Docker uses `GET /health-check/live` to check that the API can respond.
+It stays healthy during a dependency outage, avoiding unnecessary restarts.
+
+Use `GET /health-check/ready` for traffic routing. It replaces the old
+`/health-check` and `/health-check/kafka` probes. It returns `healthy` (200)
+only when both checks pass and `unhealthy` (503) otherwise.
+The API runs PostgreSQL `SELECT 1` and checks the Kafka publisher and topic
+in parallel, allowing three seconds per check. Kafka results are shared for
+two seconds. A 200 does not guarantee a future write or worker delivery.
+
+A Kafka outage makes the API unready even while user routes can still work.
+
 ### Q: How do I publish another event type?
 
 Define a payload DTO and pass an `Event[YourPayload]` to the `EventPublisher`
