@@ -1,14 +1,13 @@
-from collections.abc import Callable
 from dataclasses import dataclass
-from uuid import UUID
 
 from app.core.dtos.event import Event
 from app.core.dtos.message import MessagePublished
+from app.core.ports.message import MessageRecorder
 
 
 @dataclass(frozen=True)
 class HandleMessagePublishedUsecase:
-    record: Callable[[UUID, str], None]
+    recorder: MessageRecorder
 
     def execute(self, event: Event[MessagePublished]) -> bool:
         """Return False for unsupported events. Let recording failures propagate."""
@@ -17,5 +16,5 @@ class HandleMessagePublishedUsecase:
             or event.version != MessagePublished.VERSION
         ):
             return False
-        self.record(event.id, event.payload.text)
+        self.recorder.record(event.id, event.payload.text)
         return True

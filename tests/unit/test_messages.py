@@ -114,11 +114,13 @@ async def test_failed_record_is_retried_before_commit(settings):
     with (
         patch("app.infra.kafka.ensure_topic", new_callable=AsyncMock),
         patch.object(worker, "AIOKafkaConsumer", side_effect=[first, second]),
-        patch.object(worker, "log_message", side_effect=[OSError, None]) as log_message,
+        patch.object(
+            worker.LoggingMessageRecorder, "record", side_effect=[OSError, None]
+        ) as record_message,
     ):
         async with asyncio.timeout(2):
             await worker.run(settings)
-    assert log_message.call_count == 2
+    assert record_message.call_count == 2
     first.commit.assert_not_awaited()
     first.stop.assert_awaited_once()
     second.commit.assert_awaited_once_with({TopicPartition(settings.KAFKA_TOPIC, 2): 8})

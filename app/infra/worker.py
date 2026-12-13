@@ -3,7 +3,6 @@ import logging
 import signal
 import sys
 from contextlib import suppress
-from uuid import UUID
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from pydantic import TypeAdapter, ValidationError
@@ -13,6 +12,7 @@ from app.core.dtos.event import Event
 from app.core.dtos.message import MessagePublished
 from app.core.usecases.handle_message_published import HandleMessagePublishedUsecase
 from app.infra.kafka import run_with_retry
+from app.infra.message_recorder import LoggingMessageRecorder
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
@@ -27,10 +27,6 @@ class WorkerStreamHandler(logging.StreamHandler):
         super().handleError(record)
 
 
-def log_message(message_id: UUID, text: str) -> None:
-    logger.info("message_received", id=str(message_id), text=text)
-
-
 def decode(value: bytes | None) -> Event[MessagePublished] | None:
     try:
         return message_decoder.validate_json(value or b"", strict=True)
@@ -39,7 +35,7 @@ def decode(value: bytes | None) -> Event[MessagePublished] | None:
 
 
 async def consume(settings: Settings) -> None:
-    handler = HandleMessagePublishedUsecase(log_message)
+    handler = HandleMessagePublishedUsecase(LoggingMessageRecorder(logger))
     consumer = AIOKafkaConsumer(
         settings.KAFKA_TOPIC,
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
