@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import ClassVar
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -27,4 +28,7 @@ class UpdateUser:
 
 @dataclass(frozen=True, kw_only=True)
 class UserCreated:
+    EVENT_TYPE: ClassVar[str] = "user.created"
+    VERSION: ClassVar[int] = 1
+
     user_id: str

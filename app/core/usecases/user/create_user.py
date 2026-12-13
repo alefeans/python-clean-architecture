@@ -55,8 +55,8 @@ class CreateUserUsecase:
             self.uow.outbox.enqueue(
                 Event(
                     id=ID.generate().value,
-                    event_type="user.created",
-                    version=1,
+                    event_type=UserCreated.EVENT_TYPE,
+                    version=UserCreated.VERSION,
                     payload=UserCreated(user_id=str(user.id)),
                 )
             )

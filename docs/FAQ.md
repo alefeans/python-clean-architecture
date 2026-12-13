@@ -13,11 +13,14 @@ app/
 │   ├── entities/            # Domain entities with business rules
 │   ├── ports/               # Domain interfaces (Dependency Inversion)
 │   ├── exceptions.py        # Centralized domain exceptions
-│   ├── dtos/                # Data Transfer Objects
+│   ├── dtos/                # Data Transfer Objects and event payloads
 │   └── usecases/            # Application business logic
 ├── infra/                   # Infrastructure Layer - External Concerns
-│   ├── api/                 # FastAPI web framework
-│   ├── db/                  # Database (models, repositories, migrations)
+│   ├── api/                 # FastAPI web framework (HTTP entrypoint)
+│   ├── workers/             # Background entrypoints (outbox relay, welcome consumer)
+│   ├── db/                  # Database (models, repositories, unit of work, migrations)
+│   ├── messaging/           # Kafka publisher and topic setup
+│   ├── notifications/       # Notification adapters
 │   ├── auth/                # JWT authentication
 │   └── security/            # Password hashing
 ├── config.py                # Application configuration
@@ -67,7 +70,7 @@ Ports are interfaces that define what the domain needs from infrastructure, enab
 ```python
 class UserRepo(Protocol):
     async def save(self, user: User) -> None: ...
-    async def get_by_email(self, email: Email) -> Optional[User]: ...
+    async def get_by_email(self, email: Email) -> User | None: ...
 
 
 class UserUnitOfWork(UnitOfWork, Protocol):
@@ -82,80 +85,65 @@ The domain defines the interface, infrastructure implements it.
 Use a unit of work when writes need to succeed or fail together.
 [CreateUserUsecase](../app/core/usecases/user/create_user.py) stages both
 writes inside `async with self.uow`. The context manager commits on success
-and rolls back on failure. A lookup only needs a repository.
+and rolls back on failure. A single read, like fetching one user, only needs a repository.
 
 ### Q: How does the transactional outbox work?
 
-1. Registration calls `uow.user_repo.save(user)` and `uow.outbox.enqueue(event)`.
-   Both repositories share one database session. The `user.created` v1 event
-   carries a stable UUID and only `user_id` in its payload.
-2. The [relay](../app/infra/outbox.py) starts a fresh unit of work for each
-   [dispatch](../app/core/usecases/dispatch_outbox_event.py). Registration can
-   only enqueue. The relay's [port](../app/core/ports/outbox.py) lets it claim
-   and remove pending events.
-3. The [repository](../app/infra/db/repositories/outbox.py) locks one row with
-   `FOR UPDATE SKIP LOCKED` so other replicas can work on different rows.
-   The use case waits for broker acknowledgement before removing the event.
-   A failed send rolls back the transaction before retry.
+It solves the **dual write** problem. If registration saved the user and then published to Kafka, a crash or a broker outage between the two would leave a user without its event. Writing both to Postgres in one transaction makes them succeed or fail together.
 
-Delivery is at least once. A crash after acknowledgement but before commit can
-repeat the same event. Consumers should deduplicate by event ID. Concurrent
-relays can publish out of order. Monitor the row count and oldest `created_at`
-during outages. Stop new writes and drain the table before downgrading.
+```
+POST /api/v1/users ──> Postgres (users + outbox_events, one transaction)
+                              │
+                 outbox relay │ claims a row, publishes, deletes it
+                              ▼
+                     Kafka "user-events" ──> welcome consumer ──> welcome notification
+```
 
-A single relay retries the oldest row first. If one event always fails, it
-blocks later events even after Compose restarts the relay. Inspect the oldest
-row and fix the publication error. For production, consider parking repeatedly
-failing events for investigation and replay after a bounded number of retries.
+1. **Register.** [CreateUserUsecase](../app/core/usecases/user/create_user.py) calls `uow.user_repo.save(user)` and `uow.outbox.enqueue(event)` in one unit of work. The API returns 201 once both rows are committed. It never talks to Kafka, so registration keeps working during a broker outage.
+2. **Relay.** The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send. A failed send rolls back and the row is retried.
+3. **Consume.** The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py), which sends the welcome notification through the [WelcomeNotifier port](../app/core/ports/notification.py). The offset is committed only after the notification succeeds. Malformed or unsupported records are logged and skipped.
 
-For a local run, apply `uv run alembic upgrade head` and start
-`uv run python -m app.infra.outbox` with the API's database and broker settings.
+Guarantees and trade-offs:
+- **At least once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. Consumers should deduplicate by event ID.
+- **Ordering.** One relay publishes in creation order. Several relays can reorder events.
+- **Stuck events.** An event that always fails to publish is retried forever and blocks the ones behind it. In production, park it after a bounded number of attempts for investigation and replay.
+- **Operations.** Monitor the outbox row count and the oldest `created_at`. Without a running relay, rows accumulate.
+
+### Q: How do I add another event type?
+
+1. Define a payload dataclass in `app/core/dtos/` with `EVENT_TYPE` and `VERSION`, like `UserCreated`.
+2. Enqueue an `Event[YourPayload]` from the use case through its unit of work, and widen the `OutboxWriter` port to accept it.
+3. Handle it in a consumer that checks the type and version, like `HandleUserCreatedUsecase`. Give each independent consumer its own stable `KAFKA_GROUP_ID`.
+
+Every event shares the same envelope:
+
+```json
+{"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64","event_type":"user.created","version":1,"payload":{"user_id":"..."}}
+```
 
 ## Implementation Details
 
 ### Q: Which health check should I use?
 
-Docker uses `GET /health-check/live` to check that the API can respond.
-It stays healthy during a dependency outage, avoiding unnecessary restarts.
+- `GET /health-check/live` returns 200 whenever the API can respond, without contacting other services. Docker uses it, so a database outage does not mark the container unhealthy and trigger a restart.
+- `GET /health-check/ready` runs `SELECT 1` on Postgres with a three-second limit. It returns `healthy` (200) or `unhealthy` (503). Use it to route traffic.
 
-Use `GET /health-check/ready` for traffic routing. It replaces the old
-`/health-check` and `/health-check/kafka` probes. It returns `healthy` (200)
-only when both checks pass and `unhealthy` (503) otherwise.
-The API runs PostgreSQL `SELECT 1` and checks the Kafka publisher and topic
-in parallel, allowing three seconds per check. Kafka results are shared for
-two seconds. A 200 does not guarantee a future write or worker delivery.
+The API does not depend on Kafka, so Kafka is not part of its readiness. The relay and the consumer retry Kafka connections on their own.
 
-A Kafka outage makes the API unready even while user routes can still work.
+### Q: How is CORS configured?
 
-### Q: How do I publish another event type?
+`CORS_ALLOW_ORIGINS` takes a JSON array of origins. Unset or `[]` disables CORS.
 
-Define a payload DTO and pass an `Event[YourPayload]` to the `EventPublisher`
-port. The Kafka adapter serializes the envelope. For example, the
-[message use case](../app/core/usecases/publish_message.py) publishes
-
-```json
-{"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64","event_type":"message.published","version":1,"payload":{"text":"hello"}}
-```
-
-Give each independent consumer its own stable group. The [worker](../app/infra/worker.py)
-decodes the record and calls [HandleMessagePublishedUsecase](../app/core/usecases/handle_message_published.py).
-The use case accepts `message.published` v1 and passes the ID and text to the
-[MessageRecorder port](../app/core/ports/message.py). The
-[logging adapter](../app/infra/message_recorder.py) writes structured fields.
-A recording failure prevents the worker from committing the offset.
-
-### Q: What does HTTP 202 guarantee?
-
-Kafka acknowledged the event. The worker may still be processing it. A 503
-after a five-second timeout leaves delivery uncertain, so a retry can publish
-another event. A worker crash between logging and committing can repeat a log
-with the same ID.
+- Use HTTP or HTTPS origins without paths or trailing slashes. The scheme and port must match.
+- `https://*.preview.example.com` matches `https://a.preview.example.com`, but not `https://preview.example.com` or `https://a.b.preview.example.com`.
+- Invalid entries, including a bare `*`, prevent startup.
+- The policy covers all routes. Preflights allow GET, POST, PUT, PATCH, DELETE and OPTIONS with the `Authorization` and `Content-Type` headers. Credentialed CORS is disabled because the API uses bearer tokens.
 
 ### Q: How does authentication work?
 
 OAuth2 + JWT implementation:
 
-1. User submits credentials to `/auth/token` (form data, not JSON - OAuth2 spec requirement)
+1. User submits credentials to `/api/v1/auth/token` (form data, not JSON - OAuth2 spec requirement)
 2. System validates and returns JWT access token
 3. Protected endpoints require `Authorization: Bearer <token>` header
 
@@ -184,9 +172,9 @@ async def create(dto: CreateUserRequest, usecase: CreateUserUsecase) -> UserResp
 
 ### Q: What's the testing strategy?
 
-- **Unit Tests**: Use `MagicMock` and `AsyncMock` to test domain logic in isolation
-- **Integration Tests**: Test full stack with real database
-- **Coverage**: All layers have appropriate test coverage
+- **Unit Tests**: Use `MagicMock` and `AsyncMock` to test use cases and adapters in isolation
+- **Integration Tests**: Test the full stack against real Postgres and Kafka containers
+- **Coverage**: CI fails below 95%
 
 ```python
 @pytest.fixture
@@ -211,30 +199,30 @@ def mock_user_repo():
 2. **Create/update entities** with business rules
 3. **Add ports** for external dependencies
 4. **Implement use cases** for business operations
-5. **Add infrastructure** (repositories, API endpoints)
+5. **Add infrastructure** (repositories, API endpoints, workers)
 6. **Write tests** at appropriate layers
 
 ### Q: How does dependency injection work?
 
-FastAPI's `Depends` system manages dependencies:
+FastAPI's `Depends` system builds each use case from its dependencies:
 
 ```python
-CreateUserUsecase = Annotated[
-    CreateUserUsecaseClass,
-    Depends(
-        lambda uow=Depends(get_user_uow), hasher=Depends(get_hasher): CreateUserUsecaseClass(
-            uow, hasher
-        )
-    ),
-]
+def get_create_user_usecase(uow: UnitOfWork, hasher: Hasher) -> CreateUserUsecase:
+    return CreateUserUsecase(uow, hasher)
+
+
+CreateUser = Annotated[CreateUserUsecase, Depends(get_create_user_usecase)]
 ```
+
+Workers have no `Depends`, so they build their use cases directly, as in the [welcome consumer](../app/infra/workers/welcome_consumer.py).
 
 ### Q: What are pre-commit hooks?
 
-Automated code quality checks before each commit:
-- Formatting with Ruff
+Automated checks that run before each commit:
+- File validation (YAML, JSON, TOML, merge conflicts, large files)
+- Linting and formatting with Ruff
 - Type checking with ty
-- File validation (YAML, JSON, TOML)
+- Commit message validation with commitlint ([Conventional Commits](https://www.conventionalcommits.org/))
 
 Install with `make pre-commit-install`, bypass with `git commit --no-verify` when needed.
 
@@ -244,11 +232,12 @@ Pydantic Settings provides type-safe configuration with validation:
 
 ```python
 class Settings(BaseSettings):
-    ENV: Literal["test", "dev", "prod"] = "dev"
+    ENV: Env = Env.DEV  # test, dev or prod
     DB_URL: PostgresDsn  # Required, validated
     JWT_SECRET_KEY: SecretStr  # must be overridden when ENV=prod
+    KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
 
-    model_config = SettingsConfigDict(env_file=".env")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 ```
 
 ## Common Issues
