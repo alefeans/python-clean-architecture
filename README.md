@@ -22,9 +22,10 @@ This template provides a solid foundation that can be easily extended for any do
 - Database: [Postgres](https://www.postgresql.org/)
 - Database migrations: [Alembic](https://alembic.sqlalchemy.org/en/latest/)
 - ORM: [SQLModel](https://sqlmodel.tiangolo.com/)
+- [Apache Kafka](https://kafka.apache.org/) with [aiokafka](https://aiokafka.readthedocs.io/en/stable/) for asynchronous publishing and consumption
 - Password hashing: [pwdlib](https://frankie567.github.io/pwdlib/) (Argon2)
 - Authentication: [OAuth2 + JWT (PyJWT)](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
-- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Postgres, schema built from migrations)
+- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Kafka and Postgres, with schema built from migrations)
 - Logging: [structlog](https://www.structlog.org/) (pretty console in dev, JSON in prod, with trace ids)
 - Tracing: [OpenTelemetry](https://opentelemetry.io/) (FastAPI + SQLAlchemy spans, OTLP export, [Jaeger](https://www.jaegertracing.io/) locally)
 - CI: [GitHub Actions](.github/workflows/ci.yml) + [Dependabot](.github/dependabot.yml)
@@ -38,6 +39,7 @@ This template provides a solid foundation that can be easily extended for any do
 
 - **User Management**: Complete user CRUD operations with proper DTOs and use cases
 - **Authentication System**: JWT-based authentication with OAuth2 support
+- **[Kafka sample](#kafka-sample)** with an authenticated publisher and a separate logging worker
 - **Clean Architecture Structure**: Well-organized layers with clear boundaries
 - **Value Objects**: Email, Password, and ID (UUID-validated) value objects with validation
 - **Repository Pattern**: Abstract interfaces with concrete implementations
@@ -202,6 +204,30 @@ make watch-tests           # Watch all tests
 make watch-unit-tests      # Watch unit tests only
 make watch-integration-tests # Watch integration tests only
 ```
+
+## Kafka sample
+
+Start the API and worker. Once `/health-check/kafka` returns 200, use curl and jq
+to register once and publish up to 100,000 characters. **The worker logs the
+full text. Keep secrets out of messages.**
+
+```sh
+docker compose up -d --build app worker
+url=http://localhost:8080
+curl -fsS "$url/health-check/kafka"
+curl -fsS "$url/api/v1/users" -H 'Content-Type: application/json' \
+  -d '{"name":"Sample","email":"sample@example.com","password":"sample-pass"}'
+token=$(curl -fsS "$url/api/v1/auth/token" \
+  -d 'username=sample@example.com&password=sample-pass' | jq -er .access_token)
+id=$(curl -fsS "$url/api/v1/messages" -H "Authorization: Bearer $token" \
+  -H 'Content-Type: application/json' -d '{"text":"hello"}' | jq -er .id)
+docker compose logs -f worker | grep -F "$id"
+```
+
+Compose runs a local plaintext broker. Configure `KAFKA_BOOTSTRAP_SERVERS`,
+`KAFKA_TOPIC` and `KAFKA_GROUP_ID` to change the defaults.
+See the [FAQ](docs/FAQ.md#q-how-do-i-publish-another-event-type) for event
+types and delivery guarantees.
 
 ## License
 

@@ -33,7 +33,7 @@ class JWTProvider:
         return TokenResponse(expire.timestamp(), access_token)
 
     def get_sub(self, token: str) -> str:
-        _, sub = self.decode(token).get("sub", "").split(":")
-        if not sub:
+        kind, _, sub = self.decode(token).get("sub", "").partition(":")
+        if kind != "user_id" or not sub:
             raise InvalidToken
         return str(sub)

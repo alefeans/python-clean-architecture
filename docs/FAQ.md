@@ -91,6 +91,26 @@ For single operations, use the repository directly (see `DeleteUserUsecase`).
 
 ## Implementation Details
 
+### Q: How do I publish another event type?
+
+Define a payload DTO and pass an `Event[YourPayload]` to the `EventPublisher`
+port. The Kafka adapter serializes the envelope. For example, the
+[message use case](../app/core/usecases/publish_message.py) publishes
+
+```json
+{"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64","event_type":"message.published","version":1,"payload":{"text":"hello"}}
+```
+
+Give each independent consumer its own stable group. The sample worker accepts
+only `message.published` version 1 and skips unsupported or malformed records.
+
+### Q: What does HTTP 202 guarantee?
+
+Kafka acknowledged the event. The worker may still be processing it. A 503
+after a five-second timeout leaves delivery uncertain, so a retry can publish
+another event. A worker crash between logging and committing can repeat a log
+with the same ID.
+
 ### Q: How does authentication work?
 
 OAuth2 + JWT implementation:

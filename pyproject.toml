@@ -20,6 +20,7 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.66b3",
     "opentelemetry-instrumentation-sqlalchemy>=0.66b3",
     "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
+    "aiokafka>=0.15.0",
 ]
 
 

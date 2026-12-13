@@ -20,5 +20,9 @@ async def validation_exception_handler(
     errors = []
     for error in exc.errors():
         error.update({"msg": adapt_message(error)})
+        if error.get("type") == "value_error":
+            # Dataclass validators attach the exception and the entire request body.
+            error.pop("ctx", None)
+            error.pop("input", None)
         errors.append(error)
     return JSONResponse({"detail": errors}, status_code=422)
