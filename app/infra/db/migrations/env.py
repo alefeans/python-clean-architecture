@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlmodel import SQLModel
 
 from app.config import get_settings
+from app.infra.db.models.user import User  # noqa: F401 - register the table with SQLModel
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

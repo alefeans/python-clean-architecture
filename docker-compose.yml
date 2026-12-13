@@ -118,7 +118,7 @@ services:
 
     pg-db:
         hostname: pg-db
-        image: postgres:18.7-alpine
+        image: postgres:19.0-alpine
         environment:
           POSTGRES_PASSWORD: "passwd"
         ports:
