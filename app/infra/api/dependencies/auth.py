@@ -5,14 +5,10 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 
 from app.config import get_settings
 from app.core.dtos.user import UserResponse
+from app.core.exceptions import UserNotFoundError
+from app.core.value_objects.id import InvalidIDError
 from app.infra.api.dependencies.usecases.user import GetUser as GetUserUsecase
 from app.infra.auth.jwt import InvalidToken, JWTProvider
-
-CredentialsException = HTTPException(
-    status_code=401,
-    detail="Invalid Token",
-    headers={"WWW-Authenticate": "Bearer"},
-)
 
 
 def get_token_provider() -> JWTProvider:
@@ -34,14 +30,13 @@ async def get_current_user(
     usecase: GetUserUsecase, token: Oauth2Token, token_provider: TokenProvider
 ) -> UserResponse:
     try:
-        _id = token_provider.get_sub(token)
-    except InvalidToken:
-        raise CredentialsException
-
-    user = await usecase.execute(_id)
-    if user is None:
-        raise CredentialsException
-    return user
+        return await usecase.execute(token_provider.get_sub(token))
+    except (InvalidToken, InvalidIDError, UserNotFoundError) as exc:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
 
 
 CurrentUser = Annotated[UserResponse, Depends(get_current_user)]

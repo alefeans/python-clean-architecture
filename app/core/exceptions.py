@@ -19,3 +19,7 @@ class AuthenticationFailedError(DomainException):
 
 class InvalidUserError(DomainException):
     """Raised when user data is invalid."""
+
+
+class PublicationError(DomainException):
+    """Message delivery could not be confirmed."""

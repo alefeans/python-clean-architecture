@@ -203,6 +203,49 @@ make watch-unit-tests      # Watch unit tests only
 make watch-integration-tests # Watch integration tests only
 ```
 
+## Kafka sample
+
+Start the single-node broker, API and independent logging worker with Docker Compose.
+Wait for the API health check and the worker's partition assignment. The following
+example uses curl and jq. On subsequent runs, skip registration for an existing user.
+
+```sh
+docker compose up -d --build app worker
+docker compose ps
+docker compose logs worker
+url=http://localhost:8080
+curl -fsS "$url/api/v1/users" -H 'Content-Type: application/json' \
+  -d '{"name":"Sample","email":"sample@example.com","password":"sample-pass"}'
+token=$(curl -fsS "$url/api/v1/auth/token" \
+  -d 'username=sample@example.com&password=sample-pass' | jq -er .access_token)
+id=$(curl -fsS "$url/v1/messages" -H "Authorization: Bearer $token" \
+  -H 'Content-Type: application/json' -d '{"text":"hello"}' | jq -er .id)
+echo "$id"
+docker compose logs -f worker | grep -F "$id"
+```
+
+Use Ctrl-C to stop following the logs and `docker compose down` to stop the stack.
+**Never send secrets.** The worker writes the full text and ID as JSON fields at
+INFO level. The broker is intended for local development and uses plaintext
+on the Compose network.
+
+The authenticated `POST /v1/messages` endpoint returns 202 after Kafka acknowledges
+the record. A 503 means the producer is starting or delivery could not be confirmed
+within five seconds. A timed-out request might still be delivered. Retrying can
+create another ID. The worker reads retained history for a fresh group and commits
+after logging. A crash before commit can duplicate a log. Invalid records produce
+a metadata-only warning and are skipped.
+
+Both processes create the topic independently and retry setup during outages.
+Compose defaults to `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`,
+`KAFKA_TOPIC=sample-messages` and `KAFKA_GROUP_ID=sample-logger`. Keep the topic
+shared and the group stable across replicas. The sample creates one partition
+with one replica, so only one group member processes it at a time.
+Outside Compose, set the same variables for the API and `uv run python -m app.infra.worker`
+using a reachable broker (default `localhost:9092`) and configure `DB_URL` as above.
+Run `uv run pytest tests/integration/test_kafka.py` with Docker available.
+See the [event contract and acceptance scenarios](docs/kafka-pubsub.md).
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

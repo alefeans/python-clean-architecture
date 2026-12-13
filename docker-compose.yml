@@ -20,6 +20,9 @@ services:
             ENV: "dev"
             CORS_ALLOW_ORIGINS: "${CORS_ALLOW_ORIGINS:-[]}"
             LOG_LEVEL: "DEBUG"
+            KAFKA_BOOTSTRAP_SERVERS: "${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
+            KAFKA_TOPIC: "${KAFKA_TOPIC:-sample-messages}"
+            KAFKA_GROUP_ID: "${KAFKA_GROUP_ID:-sample-logger}"
             DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_dev"
             PYTHONDONTWRITEBYTECODE: 1
         depends_on:
@@ -78,10 +81,16 @@ services:
     # Testing services (use dev image with all dependencies)
     tests:
         <<: *dev-base
+        depends_on: &test-dependencies
+          pg-db:
+            condition: service_healthy
+          kafka:
+            condition: service_healthy
         command: /bin/sh -c "pytest tests/"
         environment:
           <<: *env
           ENV: "test"
+          TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
@@ -89,10 +98,12 @@ services:
     # Watch mode services (use dev image for fast feedback)
     watch:
         <<: *dev-base
+        depends_on: *test-dependencies
         command: /bin/sh -c "ptw --now --clear /app tests/"
         environment:
           <<: *env
           ENV: "test"
+          TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
@@ -109,13 +120,43 @@ services:
 
     watch-integration:
         <<: *dev-base
+        depends_on: *test-dependencies
         command: /bin/sh -c "ptw --now --clear /app tests/integration/"
         environment:
           <<: *env
           ENV: "test"
+          TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - pg-network
+
+    kafka:
+        build: ./docker/kafka
+        healthcheck:
+          test: ["CMD", "bash", "-c", "true > /dev/tcp/localhost/9092"]
+          interval: 2s
+          timeout: 2s
+          retries: 30
+        networks: [pg-network]
+        environment:
+          KAFKA_NODE_ID: "1"
+          KAFKA_PROCESS_ROLES: "broker,controller"
+          KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+          KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+          KAFKA_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093"
+          KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+          KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+    worker:
+        <<: *base
+        command: python -m app.infra.worker
+        healthcheck:
+          disable: true
+        depends_on: [kafka]
+        networks: [pg-network]
 
     pg-db:
         hostname: pg-db

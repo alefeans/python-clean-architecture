@@ -15,7 +15,9 @@ def add_trace_context(_: WrappedLogger, __: str, event_dict: EventDict) -> Event
     return event_dict
 
 
-def configure_logging(level: str, json_logs: bool) -> None:
+def configure_logging(
+    level: str, json_logs: bool, *, handler: logging.StreamHandler | None = None
+) -> None:
     """Route structlog and stdlib (uvicorn, sqlalchemy, ...) logs through one renderer."""
     shared: list[structlog.typing.Processor] = [
         structlog.contextvars.merge_contextvars,
@@ -39,13 +41,18 @@ def configure_logging(level: str, json_logs: bool) -> None:
     ]
     if json_logs:
         final.append(structlog.processors.dict_tracebacks)
-    handler = logging.StreamHandler(sys.stdout)
+    if handler is None:
+        handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
             foreign_pre_chain=shared, processors=[*final, renderer]
         )
     )
 
+    # Kafka debug records include raw message values.
+    logging.getLogger("aiokafka").setLevel(
+        max(logging.INFO, logging.getLevelNamesMapping()[level])
+    )
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
