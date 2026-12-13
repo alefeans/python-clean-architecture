@@ -103,6 +103,11 @@ repeat the same event. Consumers should deduplicate by event ID. Concurrent
 relays can publish out of order. Monitor the row count and oldest `created_at`
 during outages. Stop new writes and drain the table before downgrading.
 
+A single relay retries the oldest row first. If one event always fails, it
+blocks later events even after Compose restarts the relay. Inspect the oldest
+row and fix the publication error. For production, consider parking repeatedly
+failing events for investigation and replay after a bounded number of retries.
+
 For a local run, apply `uv run alembic upgrade head` and start
 `uv run python -m app.infra.outbox` with the API's database and broker settings.
 

@@ -154,6 +154,7 @@ services:
     outbox:
         <<: *base
         command: python -m app.infra.outbox
+        restart: unless-stopped
         healthcheck:
           disable: true
         depends_on:
