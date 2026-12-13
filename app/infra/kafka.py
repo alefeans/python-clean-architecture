@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
+from typing import Any, Final
 
 from aiokafka import AIOKafkaProducer
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
@@ -7,31 +8,44 @@ from aiokafka.errors import KafkaError, TopicAlreadyExistsError, for_code
 from pydantic import TypeAdapter
 
 from app.config import Settings
-from app.core.dtos.message import Message
+from app.core.dtos.event import Event
 from app.core.exceptions import PublicationError
 from app.logger import setup_logger
 
 logger = setup_logger(__name__)
-message_codec = TypeAdapter(Message)
-ACK_TIMEOUT = 5
+event_encoder = TypeAdapter(Event[Any])
+
+ACK_TIMEOUT_SECONDS: Final = 5
+REQUEST_TIMEOUT_MS: Final = 5_000
+INITIAL_RETRY_DELAY_SECONDS: Final = 0.25
+MAX_RETRY_DELAY_SECONDS: Final = 5
+RETRY_MULTIPLIER: Final = 2
+TOPIC_PARTITIONS: Final = 1
+TOPIC_REPLICATION_FACTOR: Final = 1
 
 
 async def ensure_topic(settings: Settings) -> None:
     admin = AIOKafkaAdminClient(
-        bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS, request_timeout_ms=5000
+        bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
+        request_timeout_ms=REQUEST_TIMEOUT_MS,
     )
     try:
         await admin.start()
-        response = await admin.create_topics([NewTopic(settings.KAFKA_TOPIC, 1, 1)])
-        code = response.get_item("topic_errors")[0][1]
+        topic = NewTopic(
+            settings.KAFKA_TOPIC,
+            num_partitions=TOPIC_PARTITIONS,
+            replication_factor=TOPIC_REPLICATION_FACTOR,
+        )
+        response = await admin.create_topics([topic])
+        [(name, code, *details)] = response.get_item("topic_errors")
         if code and code != TopicAlreadyExistsError.errno:
-            raise for_code(code)()
+            raise for_code(code)(name, *details)
     finally:
         await admin.close()
 
 
 async def run_with_retry(settings: Settings, operation: Callable[[], Awaitable[None]]) -> None:
-    delay = 0.25
+    delay = INITIAL_RETRY_DELAY_SECONDS
     while True:
         try:
             await ensure_topic(settings)
@@ -40,7 +54,7 @@ async def run_with_retry(settings: Settings, operation: Callable[[], Awaitable[N
         except (KafkaError, OSError) as exc:
             logger.warning("kafka_retry", error=type(exc).__name__, delay=delay)
             await asyncio.sleep(delay)
-            delay = min(delay * 2, 5)
+            delay = min(delay * RETRY_MULTIPLIER, MAX_RETRY_DELAY_SECONDS)
 
 
 class KafkaPublisher:
@@ -56,7 +70,7 @@ class KafkaPublisher:
         producer = AIOKafkaProducer(
             bootstrap_servers=self.settings.KAFKA_BOOTSTRAP_SERVERS,
             acks="all",
-            request_timeout_ms=5000,
+            request_timeout_ms=REQUEST_TIMEOUT_MS,
         )
         try:
             await producer.start()
@@ -68,13 +82,13 @@ class KafkaPublisher:
             self.producer = None
             await producer.stop()
 
-    async def publish(self, message: Message) -> None:
+    async def publish[T](self, event: Event[T]) -> None:
         if self.producer is None:
             raise PublicationError
         try:
-            async with asyncio.timeout(ACK_TIMEOUT):
+            async with asyncio.timeout(ACK_TIMEOUT_SECONDS):
                 await self.producer.send_and_wait(
-                    self.settings.KAFKA_TOPIC, message_codec.dump_json(message)
+                    self.settings.KAFKA_TOPIC, event_encoder.dump_json(event)
                 )
         except (KafkaError, OSError) as exc:
             raise PublicationError from exc

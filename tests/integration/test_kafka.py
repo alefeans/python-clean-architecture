@@ -9,7 +9,6 @@ from uuid import UUID, uuid4
 import pytest
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from testcontainers.core.container import DockerContainer
-from testcontainers.core.image import DockerImage
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from app.infra import worker
@@ -28,8 +27,7 @@ def broker():
         port = sock.getsockname()[1]
     servers = f"127.0.0.1:{port}"
     with (
-        DockerImage("docker/kafka") as image,
-        DockerContainer(str(image))
+        DockerContainer("apache/kafka-native:3.9.3-rc1")
         .with_bind_ports(9092, port)
         .with_envs(
             KAFKA_NODE_ID="1",
@@ -103,7 +101,12 @@ async def test_producer_alone(app, client, auth, reader, settings):
         reader.assign([partition])
         await reader.seek_to_beginning(partition)
         record = await reader.getone()
-        assert json.loads(record.value.decode("utf-8")) == message
+        assert json.loads(record.value.decode("utf-8")) == {
+            "id": message["id"],
+            "event_type": "message.published",
+            "version": 1,
+            "payload": {"text": TEXT},
+        }
         assert await reader.end_offsets([partition]) == {partition: 1}
 
 
@@ -156,15 +159,27 @@ async def test_consumer_alone_skips_invalid_records(settings, reader):
         producer = AIOKafkaProducer(bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS)
         try:
             await producer.start()
-            for record in (
+            event = {
+                "id": message["id"],
+                "event_type": "message.published",
+                "version": 1,
+                "payload": {"text": TEXT},
+            }
+            invalid = [
                 b"{",
-                b'{"id": "bad", "text":"hello"}',
-                json.dumps({**message, "text": " "}).encode(),
                 json.dumps(message).encode(),
-            ):
+                json.dumps({**event, "id": "bad"}).encode(),
+                json.dumps({**event, "payload": {"text": " "}}).encode(),
+                json.dumps({**event, "event_type": "other"}).encode(),
+                json.dumps({**event, "version": 2}).encode(),
+                json.dumps({**event, "version": True}).encode(),
+                json.dumps({**event, "version": 1.0}).encode(),
+            ]
+            for record in [*invalid, json.dumps(event).encode()]:
                 await producer.send_and_wait(topic, record, partition=0)
-            await assert_delivery(reader, settings, logger, message, offset=4)
-            for offset in range(3):
+            await assert_delivery(reader, settings, logger, message, offset=len(invalid) + 1)
+            logger.info.assert_called_once_with("message_received", **message)
+            for offset in range(len(invalid)):
                 logger.warning.assert_any_call(
                     "invalid_message", topic=topic, partition=0, offset=offset
                 )

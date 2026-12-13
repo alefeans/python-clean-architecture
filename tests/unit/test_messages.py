@@ -29,10 +29,34 @@ async def test_publish_waits_for_ack(settings):
         assert not task.done()
         ack.set()
         message_id = await task
-    producer.send_and_wait.assert_awaited_once_with(
-        settings.KAFKA_TOPIC,
-        json.dumps({"id": str(message_id), "text": "hello"}, separators=(",", ":")).encode(),
-    )
+    producer.send_and_wait.assert_awaited_once()
+    topic, value = producer.send_and_wait.await_args.args
+    assert topic == settings.KAFKA_TOPIC
+    assert json.loads(value) == {
+        "id": str(message_id),
+        "event_type": "message.published",
+        "version": 1,
+        "payload": {"text": "hello"},
+    }
+
+
+async def test_publisher_supports_other_payloads(settings):
+    from uuid import uuid4
+
+    from app.core.dtos.event import Event
+
+    publisher = KafkaPublisher(settings)
+    publisher.producer = AsyncMock()
+    payload = {"items": [{"sku": "a", "quantity": 2}], "paid": True}
+    event = Event(id=uuid4(), event_type="order.created", version=2, payload=payload)
+    await publisher.publish(event)
+    _, value = publisher.producer.send_and_wait.await_args.args
+    assert json.loads(value) == {
+        "id": str(event.id),
+        "event_type": "order.created",
+        "version": 2,
+        "payload": payload,
+    }
 
 
 @pytest.mark.parametrize("error", [KafkaConnectionError, TimeoutError])
@@ -50,7 +74,7 @@ def settings():
 
 
 async def test_ack_deadline(settings, monkeypatch):
-    monkeypatch.setattr("app.infra.kafka.ACK_TIMEOUT", 0.01)
+    monkeypatch.setattr("app.infra.kafka.ACK_TIMEOUT_SECONDS", 0.01)
     publisher = KafkaPublisher(settings)
     publisher.producer = AsyncMock()
 
@@ -76,7 +100,10 @@ async def test_failed_record_is_retried_before_commit(settings):
         topic=settings.KAFKA_TOPIC,
         partition=2,
         offset=7,
-        value=b'{"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64","text":"hello"}',
+        value=(
+            b'{"id":"7a85e39e-7af5-4ed7-97c1-1d3b53af8f64",'
+            b'"event_type":"message.published","version":1,"payload":{"text":"hello"}}'
+        ),
     )
     first, second = MagicMock(), MagicMock()
     for consumer in (first, second):

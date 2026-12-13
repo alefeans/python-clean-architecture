@@ -131,7 +131,7 @@ services:
           - pg-network
 
     kafka:
-        build: ./docker/kafka
+        image: apache/kafka-native:3.9.3-rc1
         healthcheck:
           test: ["CMD", "bash", "-c", "true > /dev/tcp/localhost/9092"]
           interval: 2s

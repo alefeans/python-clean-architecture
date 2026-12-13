@@ -1,8 +1,10 @@
 from dataclasses import dataclass
-from uuid import UUID
+from typing import ClassVar
 
 
 @dataclass(frozen=True, kw_only=True)
-class Message:
-    id: UUID
+class MessagePublished:
+    EVENT_TYPE: ClassVar[str] = "message.published"
+    VERSION: ClassVar[int] = 1
+
     text: str

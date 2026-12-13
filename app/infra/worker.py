@@ -5,13 +5,16 @@ import sys
 from contextlib import suppress
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
+from pydantic import TypeAdapter
 
 from app.config import Settings, get_settings
-from app.core.dtos.message import Message
-from app.infra.kafka import message_codec, run_with_retry
+from app.core.dtos.event import Event
+from app.core.dtos.message import MessagePublished
+from app.infra.kafka import run_with_retry
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
+message_decoder = TypeAdapter(Event[MessagePublished])
 
 
 class WorkerStreamHandler(logging.StreamHandler):
@@ -22,8 +25,8 @@ class WorkerStreamHandler(logging.StreamHandler):
         super().handleError(record)
 
 
-def handle(message: Message) -> None:
-    logger.info("message_received", id=str(message.id), text=message.text)
+def handle(event: Event[MessagePublished]) -> None:
+    logger.info("message_received", id=str(event.id), text=event.payload.text)
 
 
 async def consume(settings: Settings) -> None:
@@ -38,8 +41,13 @@ async def consume(settings: Settings) -> None:
         await consumer.start()
         async for record in consumer:
             try:
-                message = message_codec.validate_json(record.value or b"", strict=True)
-                if not message.text.strip():
+                event = message_decoder.validate_json(record.value or b"", strict=True)
+                if (
+                    event.event_type != MessagePublished.EVENT_TYPE
+                    or event.version != MessagePublished.VERSION
+                ):
+                    raise ValueError("Unsupported event type or version")
+                if not event.payload.text.strip():
                     raise ValueError("Blank text")
             except ValueError:
                 logger.warning(
@@ -49,7 +57,7 @@ async def consume(settings: Settings) -> None:
                     offset=record.offset,
                 )
             else:
-                handle(message)
+                handle(event)
             partition = TopicPartition(record.topic, record.partition)
             await consumer.commit({partition: record.offset + 1})
     finally:
