@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1340 880" width="1340" height="880" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker><marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ea580c"/></marker><marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7c3aed"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b45309"/></marker></defs>
+<rect width="1340" height="880" rx="20" fill="#f8fafc"/>
+<text x="40" y="58" font-size="26" font-weight="700" fill="#0f172a">Python Clean Architecture</text>
+<text x="40" y="86" font-size="15" fill="#475569">Each layer depends only on the layers inside it. The domain at the center depends on nothing.</text>
+<rect x="40" y="110" width="1260" height="740" rx="22" fill="#f1f5f9" stroke="#334155" stroke-opacity="0.5" stroke-width="1.5"/>
+<text x="60" y="134" font-size="12" font-weight="700" text-anchor="start" fill="#334155" letter-spacing="1.5">EXTERNAL SERVICES</text>
+<rect x="220" y="130" width="900" height="700" rx="22" fill="#f5f3ff" stroke="#7c3aed" stroke-opacity="0.5" stroke-width="1.5"/>
+<text x="240" y="154" font-size="12" font-weight="700" text-anchor="start" fill="#7c3aed" letter-spacing="1.5">ENTRYPOINTS AND ADAPTERS</text>
+<rect x="260" y="280" width="820" height="400" rx="22" fill="#ecfdf5" stroke="#059669" stroke-opacity="0.5" stroke-width="1.5"/>
+<text x="280" y="304" font-size="12" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.5">USE CASES AND PORTS</text>
+<rect x="240" y="168" width="260" height="76" rx="10" fill="#fff" stroke="#2563eb" stroke-opacity="1" stroke-width="1.5"/>
+<text x="256" y="194" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">HTTP API</text>
+<text x="256" y="218" font-size="13" text-anchor="start" fill="#475569">FastAPI routers, JWT auth</text>
+<rect x="540" y="168" width="260" height="76" rx="10" fill="#fff" stroke="#2563eb" stroke-opacity="1" stroke-width="1.5"/>
+<text x="556" y="194" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Outbox relay</text>
+<text x="556" y="218" font-size="13" text-anchor="start" fill="#475569">Publishes the outbox to Kafka</text>
+<rect x="840" y="168" width="260" height="76" rx="10" fill="#fff" stroke="#2563eb" stroke-opacity="1" stroke-width="1.5"/>
+<text x="856" y="194" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Welcome consumer</text>
+<text x="856" y="218" font-size="13" text-anchor="start" fill="#475569">Reads user.created</text>
+<rect x="240" y="716" width="260" height="76" rx="10" fill="#fff" stroke="#7c3aed" stroke-opacity="1" stroke-width="1.5"/>
+<text x="256" y="742" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Postgres adapters</text>
+<text x="256" y="766" font-size="13" text-anchor="start" fill="#475569">Repos, unit of work, hasher</text>
+<rect x="540" y="716" width="260" height="76" rx="10" fill="#fff" stroke="#7c3aed" stroke-opacity="1" stroke-width="1.5"/>
+<text x="556" y="742" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Outbox + Kafka</text>
+<text x="556" y="766" font-size="13" text-anchor="start" fill="#475569">Outbox repository, publisher</text>
+<rect x="840" y="716" width="260" height="76" rx="10" fill="#fff" stroke="#7c3aed" stroke-opacity="1" stroke-width="1.5"/>
+<text x="856" y="742" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Notifier</text>
+<text x="856" y="766" font-size="13" text-anchor="start" fill="#475569">LoggingWelcomeNotifier</text>
+<rect x="284" y="312" width="252" height="106" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5"/>
+<text x="300" y="338" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Use cases</text>
+<text x="300" y="362" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">CreateUser · GetUser</text>
+<text x="300" y="382" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">UpdateUser · DeleteUser</text>
+<text x="300" y="402" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">AuthenticateUser</text>
+<rect x="544" y="312" width="252" height="106" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5"/>
+<text x="560" y="338" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Use case</text>
+<text x="560" y="362" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">DispatchOutboxEvent</text>
+<rect x="804" y="312" width="252" height="106" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5"/>
+<text x="820" y="338" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Use case</text>
+<text x="820" y="362" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">HandleUserCreated</text>
+<rect x="284" y="586" width="252" height="74" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="300" y="606" font-size="11" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.2">PORTS</text>
+<text x="300" y="627" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">UserUnitOfWork</text>
+<text x="300" y="646" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">Hasher</text>
+<rect x="544" y="586" width="252" height="74" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="560" y="606" font-size="11" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.2">PORTS</text>
+<text x="560" y="627" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">OutboxUnitOfWork</text>
+<text x="560" y="646" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">EventPublisher</text>
+<rect x="804" y="586" width="252" height="74" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="820" y="606" font-size="11" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.2">PORTS</text>
+<text x="820" y="627" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">WelcomeNotifier</text>
+<rect x="400" y="436" width="540" height="132" rx="18" fill="#fffbeb" stroke="#b45309" stroke-opacity="1" stroke-width="1.5"/>
+<text x="670" y="466" font-size="12" font-weight="700" text-anchor="middle" fill="#b45309" letter-spacing="1.5">DOMAIN</text>
+<text x="670" y="496" font-size="14" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" fill="#0f172a">User  ·  Email  ·  Password  ·  ID</text>
+<text x="670" y="522" font-size="14" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="middle" fill="#0f172a">Domain exceptions</text>
+<text x="670" y="550" font-size="12" text-anchor="middle" fill="#475569">Entities and value objects, no framework imports</text>
+<rect x="60" y="430" width="140" height="76" rx="12" fill="#fff" stroke="#334155" stroke-opacity="1" stroke-width="1.5"/>
+<text x="130" y="462" font-size="16" font-weight="700" text-anchor="middle" fill="#0f172a">PostgreSQL</text>
+<text x="130" y="484" font-size="13" text-anchor="middle" fill="#475569">users, outbox</text>
+<rect x="1140" y="430" width="140" height="76" rx="12" fill="#fff" stroke="#334155" stroke-opacity="1" stroke-width="1.5"/>
+<text x="1210" y="462" font-size="16" font-weight="700" text-anchor="middle" fill="#0f172a">Kafka</text>
+<text x="1210" y="484" font-size="13" text-anchor="middle" fill="#475569">user-events</text>
+</svg>

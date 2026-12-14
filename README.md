@@ -10,7 +10,7 @@
 
 Production-ready modern Python template featuring **Clean Architecture**, **Domain-Driven Design (DDD)**, and **FastAPI**. It demonstrates how to structure applications with proper separation of concerns, comprehensive testing, and type safety.
 
-![Architecture overview: the API, outbox relay, and welcome consumer share one core; adapters implement its ports](docs/architecture.svg)
+![Architecture overview: the API, outbox relay, and welcome consumer share one core; adapters implement its ports](docs/architecture-arrows.svg)
 
 ## Technology Stack
 
