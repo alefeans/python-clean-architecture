@@ -221,6 +221,8 @@ sequenceDiagram
 
 Guarantees and trade-offs:
 - **At least once, handled once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. The consumer deduplicates by event ID, so the repeat is skipped. One window remains: if the notification succeeds but the commit of its ID fails, the event is redelivered and the welcome is sent again. Side effects that must never repeat need their own idempotency, such as an idempotency key on the email provider.
+- **The transaction stays open during the send.** The event ID commits only if the notification succeeds, the same way the relay deletes an outbox row only after Kafka acknowledges it. The cost is one database connection held for the length of the call, so a real notifier (an email API) needs a short timeout.
+- **The inbox stays small.** The topic keeps events for 7 days, and the consumer deletes `processed_events` rows older than that once an hour. Kafka can't redeliver an event it no longer has, so those rows are no longer needed. Both use the same `TOPIC_RETENTION` value in [kafka.py](../app/infra/messaging/kafka.py), so they can't drift apart.
 - **Ordering.** One relay publishes in creation order. Several relays can reorder events.
 - **Stuck events.** An event that always fails to publish is retried forever and blocks the ones behind it. In production, park it after a bounded number of attempts for investigation and replay.
 - **Operations.** Monitor the outbox row count and the oldest `created_at`. Without a running relay, rows accumulate.

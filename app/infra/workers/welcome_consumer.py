@@ -3,6 +3,7 @@ import logging
 import signal
 import sys
 from contextlib import suppress
+from typing import Final
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from pydantic import TypeAdapter, ValidationError
@@ -12,14 +13,16 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.config import Settings, get_settings
 from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
+from app.core.usecases.inbox import PruneProcessedEventsUsecase
 from app.core.usecases.user.handle_user_created import HandleResult, HandleUserCreatedUsecase
 from app.infra.db import SessionMaker, create_sessionmaker
 from app.infra.db.unit_of_work.inbox import InboxUnitOfWork
-from app.infra.messaging.kafka import run_with_retry
+from app.infra.messaging.kafka import TOPIC_RETENTION, run_with_retry
 from app.infra.notifications.welcome import LoggingWelcomeNotifier
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
+PRUNE_INTERVAL_SECONDS: Final = 3600
 event_decoder = TypeAdapter(Event[UserCreated])
 
 
@@ -70,17 +73,32 @@ async def consume(settings: Settings, sessions: SessionMaker) -> None:
         await consumer.stop()
 
 
+async def prune_periodically(sessions: SessionMaker) -> None:
+    while True:
+        try:
+            usecase = PruneProcessedEventsUsecase(InboxUnitOfWork(sessions()), TOPIC_RETENTION)
+            if removed := await usecase.execute():
+                logger.info("processed_events_pruned", count=removed)
+        except (DBAPIError, OSError) as exc:
+            logger.warning("prune_retry", error=type(exc).__name__)
+        await asyncio.sleep(PRUNE_INTERVAL_SECONDS)
+
+
 async def run(settings: Settings) -> None:
     engine = create_async_engine(str(settings.DB_URL))
     sessions = create_sessionmaker(engine)
     try:
-        # Rejoin from committed offsets after any transient Kafka or database failure.
-        await run_with_retry(
-            settings,
-            settings.KAFKA_USER_TOPIC,
-            lambda: consume(settings, sessions),
-            retry_on=(DBAPIError,),
-        )
+        async with asyncio.TaskGroup() as tasks:
+            # Rejoin from committed offsets after any transient Kafka or database failure.
+            tasks.create_task(
+                run_with_retry(
+                    settings,
+                    settings.KAFKA_USER_TOPIC,
+                    lambda: consume(settings, sessions),
+                    retry_on=(DBAPIError,),
+                )
+            )
+            tasks.create_task(prune_periodically(sessions))
     finally:
         await engine.dispose()
 

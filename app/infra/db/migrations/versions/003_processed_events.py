@@ -20,7 +20,9 @@ def upgrade() -> None:
             server_default=sa.func.now(),
         ),
     )
+    op.create_index("ix_processed_events_processed_at", "processed_events", ["processed_at"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_processed_events_processed_at", table_name="processed_events")
     op.drop_table("processed_events")

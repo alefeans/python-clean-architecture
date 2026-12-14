@@ -142,6 +142,7 @@ async def test_failed_notification_is_retried_before_commit(settings):
     with (
         patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
         patch.object(welcome_consumer, "InboxUnitOfWork", inbox),
+        patch.object(welcome_consumer, "prune_periodically", new_callable=AsyncMock),
         patch.object(welcome_consumer, "AIOKafkaConsumer", side_effect=[first, second]),
         patch.object(
             welcome_consumer.LoggingWelcomeNotifier, "send", side_effect=[OSError, None]
@@ -167,3 +168,16 @@ def test_consumer_propagates_output_failure():
     )
     with pytest.raises(OSError):
         welcome_consumer.ConsumerStreamHandler(stream).handle(record)
+
+
+async def test_pruning_survives_database_errors():
+    failing = MagicMock()
+    failing.return_value.execute = AsyncMock(side_effect=OSError)
+    with (
+        patch.object(welcome_consumer, "InboxUnitOfWork"),
+        patch.object(welcome_consumer, "PruneProcessedEventsUsecase", failing),
+        patch.object(asyncio, "sleep", AsyncMock(side_effect=[None, asyncio.CancelledError])),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await welcome_consumer.prune_periodically(MagicMock())
+    assert failing.return_value.execute.await_count == 2
