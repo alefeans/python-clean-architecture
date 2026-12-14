@@ -30,7 +30,8 @@ async def get_current_user(
     usecase: GetUserUsecase, token: Oauth2Token, token_provider: TokenProvider
 ) -> UserResponse:
     try:
-        return await usecase.execute(token_provider.get_sub(token))
+        user_id = token_provider.get_sub(token)
+        return await usecase.execute(user_id, actor_id=user_id)
     except (InvalidToken, InvalidIDError, UserNotFoundError) as exc:
         raise HTTPException(
             status_code=401,

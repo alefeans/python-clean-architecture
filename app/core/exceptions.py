@@ -17,6 +17,10 @@ class AuthenticationFailedError(DomainException):
     """Raised when authentication fails."""
 
 
+class PermissionDeniedError(DomainException):
+    """Raised when a user acts on an account that is not their own."""
+
+
 class TooManyLoginAttemptsError(DomainException):
     """Raised when too many logins failed recently."""
 

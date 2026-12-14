@@ -8,6 +8,7 @@ from app.core.entities.user import User
 from app.core.exceptions import (
     AuthenticationFailedError,
     InvalidUserError,
+    PermissionDeniedError,
     TooManyLoginAttemptsError,
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -136,7 +137,7 @@ async def test_if_get_user_by_id(mock_user_repo, mock_user):
     mock_user_repo.get_by_id.return_value = mock_user
 
     use_case = GetUserUsecase(user_repo=mock_user_repo)
-    result = await use_case.execute(str(mock_user.id))
+    result = await use_case.execute(str(mock_user.id), str(mock_user.id))
 
     assert result.id == str(mock_user.id)
     assert result.name == mock_user.name
@@ -150,7 +151,8 @@ async def test_if_returns_none_when_getting_nonexisting_user(mock_user_repo):
     use_case = GetUserUsecase(user_repo=mock_user_repo)
 
     with pytest.raises(UserNotFoundError):
-        await use_case.execute(str(uuid4()))
+        user_id = str(uuid4())
+        await use_case.execute(user_id, user_id)
 
     mock_user_repo.get_by_id.assert_called_once()
 
@@ -159,7 +161,8 @@ async def test_if_returns_false_when_deleting_nonexisting_user(mock_user_uow, mo
     mock_user_repo.delete.return_value = False
 
     use_case = DeleteUserUsecase(uow=mock_user_uow)
-    result = await use_case.execute(str(uuid4()))
+    user_id = str(uuid4())
+    result = await use_case.execute(user_id, user_id)
 
     assert result is False
     mock_user_repo.delete.assert_called_once()
@@ -169,7 +172,8 @@ async def test_if_returns_true_when_deleting_existing_user(mock_user_uow, mock_u
     mock_user_repo.delete.return_value = True
 
     use_case = DeleteUserUsecase(uow=mock_user_uow)
-    result = await use_case.execute(str(uuid4()))
+    user_id = str(uuid4())
+    result = await use_case.execute(user_id, user_id)
 
     assert result is True
     mock_user_repo.delete.assert_called_once()
@@ -189,7 +193,7 @@ async def test_if_updates_user_name(mock_user_uow, mock_user):
 
     use_case = UpdateUserUsecase(uow=mock_user_uow)
     to_update = UpdateUser("changed")
-    result = await use_case.execute(str(mock_user.id), to_update)
+    result = await use_case.execute(str(mock_user.id), str(mock_user.id), to_update)
 
     assert result.name == "changed"
     assert result.id == str(mock_user.id)
@@ -210,7 +214,7 @@ async def test_if_updates_user_email(mock_user_uow, mock_user):
 
     use_case = UpdateUserUsecase(uow=mock_user_uow)
     to_update = UpdateUser(email="changed@mail.com")
-    result = await use_case.execute(str(mock_user.id), to_update)
+    result = await use_case.execute(str(mock_user.id), str(mock_user.id), to_update)
 
     assert result.email == "changed@mail.com"
     assert result.id == str(mock_user.id)
@@ -231,7 +235,7 @@ async def test_if_fully_updates_user(mock_user_uow, mock_user):
 
     use_case = UpdateUserUsecase(uow=mock_user_uow)
     to_update = UpdateUser("changed", email="changed@mail.com")
-    result = await use_case.execute(str(mock_user.id), to_update)
+    result = await use_case.execute(str(mock_user.id), str(mock_user.id), to_update)
 
     assert result.name == "changed"
     assert result.email == "changed@mail.com"
@@ -251,7 +255,7 @@ async def test_if_keeps_password_unchanged_when_updating(mock_user_uow, mock_use
     mock_user_uow.user_repo.update.return_value = updated_user
 
     use_case = UpdateUserUsecase(uow=mock_user_uow)
-    await use_case.execute(str(mock_user.id), UpdateUser("changed"))
+    await use_case.execute(str(mock_user.id), str(mock_user.id), UpdateUser("changed"))
 
     # Verify the update was called with the same password
     called_user = mock_user_uow.user_repo.update.call_args[0][0]
@@ -265,7 +269,8 @@ async def test_if_returns_none_when_updating_nonexisting_user(mock_user_uow):
     use_case = UpdateUserUsecase(uow=mock_user_uow)
 
     with pytest.raises(UserNotFoundError):
-        await use_case.execute(str(uuid4()), to_update)
+        user_id = str(uuid4())
+        await use_case.execute(user_id, user_id, to_update)
 
     mock_user_uow.user_repo.update.assert_not_called()
 
@@ -336,3 +341,31 @@ async def test_if_blocks_before_checking_password(mock_user_repo, mock_hasher, m
     mock_user_repo.get_by_email.assert_not_called()
     mock_hasher.verify.assert_not_called()
     mock_attempts.record_failure.assert_not_called()
+
+
+async def test_if_denies_getting_another_user(mock_user_repo):
+    use_case = GetUserUsecase(user_repo=mock_user_repo)
+
+    with pytest.raises(PermissionDeniedError):
+        await use_case.execute(str(uuid4()), str(uuid4()))
+
+    mock_user_repo.get_by_id.assert_not_called()
+
+
+async def test_if_denies_updating_another_user(mock_user_uow):
+    use_case = UpdateUserUsecase(uow=mock_user_uow)
+
+    with pytest.raises(PermissionDeniedError):
+        await use_case.execute(str(uuid4()), str(uuid4()), UpdateUser("changed"))
+
+    mock_user_uow.user_repo.get_by_id.assert_not_called()
+    mock_user_uow.user_repo.update.assert_not_called()
+
+
+async def test_if_denies_deleting_another_user(mock_user_uow):
+    use_case = DeleteUserUsecase(uow=mock_user_uow)
+
+    with pytest.raises(PermissionDeniedError):
+        await use_case.execute(str(uuid4()), str(uuid4()))
+
+    mock_user_uow.user_repo.delete.assert_not_called()

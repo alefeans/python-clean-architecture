@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from app.core.dtos.user import UpdateUser, UserResponse
 from app.core.entities.user import User
-from app.core.exceptions import UserNotFoundError
+from app.core.exceptions import PermissionDeniedError, UserNotFoundError
 from app.core.ports.user import UserUnitOfWork
 from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
@@ -15,11 +15,12 @@ logger = setup_logger(__name__)
 class UpdateUserUsecase:
     uow: UserUnitOfWork
 
-    async def execute(self, user_id: str, dto: UpdateUser) -> UserResponse:
+    async def execute(self, user_id: str, actor_id: str, dto: UpdateUser) -> UserResponse:
         """Updates a user.
 
         Args:
             user_id: The ID of the user to update.
+            actor_id: The ID of the authenticated user making the request.
             dto: The data to update the user with.
 
         Returns:
@@ -28,9 +29,12 @@ class UpdateUserUsecase:
         Raises:
             InvalidIDError: If the user ID format is invalid.
             InvalidEmailError: If the email format is invalid.
+            PermissionDeniedError: If the actor is not the user.
             UserNotFoundError: If the user is not found.
         """
         id_value = ID.from_string(user_id)
+        if id_value != ID.from_string(actor_id):
+            raise PermissionDeniedError("Users can only access their own account")
 
         async with self.uow:
             existing_user = await self.uow.user_repo.get_by_id(id_value)
