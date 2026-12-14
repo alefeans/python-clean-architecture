@@ -4,11 +4,9 @@ from redis.exceptions import RedisError
 from app.logger import setup_logger
 
 logger = setup_logger(__name__)
-# Any of these means Redis is unreachable, so throttling is skipped.
-UNAVAILABLE = (RedisError, OSError)
+REDIS_UNAVAILABLE = (RedisError, OSError)
 
-# Counts a failure and starts the window on the first one, in a single atomic step.
-RECORD_FAILURE = """
+COUNT_FAILURE_AND_START_WINDOW = """
 local failures = redis.call('INCR', KEYS[1])
 if failures == 1 then
     redis.call('EXPIRE', KEYS[1], ARGV[1])
@@ -29,7 +27,7 @@ class RedisLoginAttempts:
         self.redis = redis
         self.max_failures = max_failures
         self.window_seconds = window_seconds
-        self.record_script = redis.register_script(RECORD_FAILURE)
+        self.record_script = redis.register_script(COUNT_FAILURE_AND_START_WINDOW)
 
     @staticmethod
     def _key(key: str) -> str:
@@ -42,7 +40,7 @@ class RedisLoginAttempts:
                 pipe.get(self._key(key))
                 pipe.ttl(self._key(key))
                 failures, ttl = await pipe.execute()
-        except UNAVAILABLE:
+        except REDIS_UNAVAILABLE:
             logger.warning("login_throttle_unavailable", operation="blocked_for")
             return None
         if failures is None or int(failures) < self.max_failures or ttl <= 0:
@@ -53,12 +51,12 @@ class RedisLoginAttempts:
         """Count a failure for `key`."""
         try:
             await self.record_script(keys=[self._key(key)], args=[self.window_seconds])
-        except UNAVAILABLE:
+        except REDIS_UNAVAILABLE:
             logger.warning("login_throttle_unavailable", operation="record_failure")
 
     async def reset(self, key: str) -> None:
         """Forget the failures for `key`."""
         try:
             await self.redis.delete(self._key(key))
-        except UNAVAILABLE:
+        except REDIS_UNAVAILABLE:
             logger.warning("login_throttle_unavailable", operation="reset")

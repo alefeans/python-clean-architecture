@@ -33,10 +33,7 @@ class AuthenticateUserUsecase:
             AuthenticationFailedError: If authentication fails.
         """
         key = f"{email_str.strip().lower()}|{client}"
-        # Check before the password, so a blocked caller learns nothing from more guesses.
-        if retry_after := await self.attempts.blocked_for(key):
-            logger.warning("login_blocked", email=email_str, client=client)
-            raise TooManyLoginAttemptsError(retry_after)
+        await self._reject_if_blocked(key)
 
         user = None
         try:
@@ -50,3 +47,8 @@ class AuthenticateUserUsecase:
         await self.attempts.reset(key)
         logger.info("user_authenticated", email=email_str)
         return UserResponse(id=str(user.id), name=user.name, email=user.email.value)
+
+    async def _reject_if_blocked(self, key: str) -> None:
+        if retry_after := await self.attempts.blocked_for(key):
+            logger.warning("login_blocked", key=key)
+            raise TooManyLoginAttemptsError(retry_after)
