@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings
@@ -22,10 +23,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     SQLAlchemyInstrumentor().instrument(engine=engine.sync_engine, skip_dep_check=True)
     app.state.sessionmaker = create_sessionmaker(engine)
     logger.info("db_engine_created")
+    # Connects lazily. Short timeouts keep logins fast when Redis is down (throttling fails open).
+    app.state.redis = Redis.from_url(
+        settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1
+    )
 
     try:
         yield
     finally:
+        await app.state.redis.aclose()
         await engine.dispose()
         SQLAlchemyInstrumentor().uninstrument()
         logger.info("db_engine_disposed")

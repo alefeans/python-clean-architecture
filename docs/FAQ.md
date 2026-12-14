@@ -21,7 +21,7 @@ app/
 │   ├── db/                  # Database (models, repositories, unit of work, migrations)
 │   ├── messaging/           # Kafka publisher and topic setup
 │   ├── notifications/       # Notification adapters
-│   ├── auth/                # JWT authentication
+│   ├── auth/                # JWT authentication and login throttling (Redis)
 │   └── security/            # Password hashing
 ├── config.py                # Application configuration
 ├── logger.py                # Structured logging (structlog)
@@ -230,7 +230,7 @@ Every event shares the same envelope:
 - `GET /health-check/live` returns 200 whenever the API can respond, without contacting other services. Docker uses it, so a database outage does not mark the container unhealthy and trigger a restart.
 - `GET /health-check/ready` runs `SELECT 1` on Postgres with a three-second limit. It returns `healthy` (200) or `unhealthy` (503). Use it to route traffic.
 
-The API does not depend on Kafka, so Kafka is not part of its readiness. The relay and the consumer retry Kafka connections on their own.
+The API does not depend on Kafka, so Kafka is not part of its readiness. The relay and the consumer retry Kafka connections on their own. Redis is left out too: without it, login throttling fails open and the API keeps serving.
 
 ### Q: How is it deployed to Kubernetes?
 
@@ -268,21 +268,31 @@ sequenceDiagram
     participant Router as API router
     participant Login as AuthenticateUserUsecase
     participant Tokens as JWTProvider
+    participant Counters as Redis
     participant DB as Postgres
 
     Client->>Router: POST /api/v1/auth/token
-    Router->>Login: execute(email, password)
-    Login->>DB: get_by_email(email)
-    DB-->>Login: user or nothing
-    Note over Login: verify password hash
-    alt invalid credentials
-        Login-->>Router: AuthenticationFailedError
-        Router-->>Client: 401 Unauthorized
-    else valid credentials
-        Login-->>Router: UserResponse
-        Router->>Tokens: create access token for user_id
-        Tokens-->>Router: access_token
-        Router-->>Client: 200 access_token
+    Router->>Login: execute(email, password, client IP)
+    Login->>Counters: blocked_for(email and IP)
+    Counters-->>Login: seconds left or nothing
+    alt too many recent failures
+        Login-->>Router: TooManyLoginAttemptsError
+        Router-->>Client: 429 with Retry-After
+    else not blocked
+        Login->>DB: get_by_email(email)
+        DB-->>Login: user or nothing
+        Note over Login: verify password hash
+        alt invalid credentials
+            Login->>Counters: record_failure(email and IP)
+            Login-->>Router: AuthenticationFailedError
+            Router-->>Client: 401 Unauthorized
+        else valid credentials
+            Login->>Counters: reset(email and IP)
+            Login-->>Router: UserResponse
+            Router->>Tokens: create access token for user_id
+            Tokens-->>Router: access_token
+            Router-->>Client: 200 access_token
+        end
     end
 ```
 
@@ -324,6 +334,19 @@ const formData = new URLSearchParams();
 formData.append('username', email);  // Email goes in 'username' field
 formData.append('password', password);
 ```
+
+### Q: How is login rate limited?
+
+The token endpoint blocks password guessing. After `LOGIN_MAX_FAILURES` (5) failed logins for the same email and client IP within `LOGIN_FAILURE_WINDOW_MINUTES` (15), it answers `429 Too Many Requests` with a `Retry-After` header until the window ends. A successful login clears the count.
+
+- **Only failures count**, so a user who logs in often is never blocked.
+- **The block is checked before the password**, so a blocked attacker learns nothing from more guesses, even a correct one.
+- **The key is email plus IP**, so an attacker on another address can't lock a user out. Spraying many emails from one IP needs a per-IP limit, which belongs at the edge.
+- **The counters live in Redis**, so every API replica shares them, and each one expires with its window, so nothing needs cleaning up. A small Lua script increments the counter and starts the window in one atomic step, so concurrent requests can't slip past the limit.
+- **A Redis outage fails open.** Logins keep working without throttling, and each skipped check logs `login_throttle_unavailable`. Failing closed would lock every user out during an outage. For the same reason, Redis isn't part of `/health-check/ready`: the API can still serve without it.
+- **General request rate limiting** (per IP, per route) belongs in the ingress or API gateway, before requests reach the app.
+
+Behind a proxy or load balancer, the app must see the real client IP. `fastapi run` reads `X-Forwarded-For`, but only trusts it from `127.0.0.1` by default. Set `FORWARDED_ALLOW_IPS` to your proxy's addresses, or every client shares the proxy's IP and one attacker can block a user for everyone.
 
 ### Q: How is error handling structured?
 

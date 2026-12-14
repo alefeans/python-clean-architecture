@@ -23,6 +23,7 @@ services:
             KAFKA_BOOTSTRAP_SERVERS: "${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
             KAFKA_USER_TOPIC: "${KAFKA_USER_TOPIC:-user-events}"
             KAFKA_GROUP_ID: "${KAFKA_GROUP_ID:-welcome-notifier}"
+            REDIS_URL: "${REDIS_URL:-redis://redis:6379/0}"
             DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_dev"
             PYTHONDONTWRITEBYTECODE: 1
         depends_on:
@@ -54,6 +55,8 @@ services:
         depends_on:
           pg-db:
             condition: service_healthy
+          redis:
+            condition: service_healthy
           jaeger:
             condition: service_started
         ports:
@@ -71,6 +74,8 @@ services:
         depends_on:
           pg-db:
             condition: service_healthy
+          redis:
+            condition: service_healthy
           jaeger:
             condition: service_started
         ports:
@@ -86,11 +91,14 @@ services:
             condition: service_healthy
           kafka:
             condition: service_healthy
+          redis:
+            condition: service_healthy
         command: /bin/sh -c "pytest tests/"
         environment:
           <<: *env
           ENV: "test"
           TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+          TEST_REDIS_URL: "redis://redis:6379/1"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - app-network
@@ -104,6 +112,7 @@ services:
           <<: *env
           ENV: "test"
           TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+          TEST_REDIS_URL: "redis://redis:6379/1"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - app-network
@@ -126,6 +135,7 @@ services:
           <<: *env
           ENV: "test"
           TEST_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+          TEST_REDIS_URL: "redis://redis:6379/1"
           TEST_DB_URL: "postgresql+asyncpg://postgres:passwd@pg-db:5432/app_test"
         networks:
           - app-network
@@ -189,6 +199,19 @@ services:
           interval: 5s
           timeout: 3s
           retries: 5
+
+    redis:
+        hostname: redis
+        image: redis:8.2.13-alpine
+        ports:
+          - "6379:6379"
+        networks:
+          - app-network
+        healthcheck:
+          test: ["CMD", "redis-cli", "ping"]
+          interval: 2s
+          timeout: 2s
+          retries: 15
 
     jaeger:
         hostname: jaeger

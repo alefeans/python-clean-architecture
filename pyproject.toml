@@ -21,6 +21,7 @@ dependencies = [
     "opentelemetry-instrumentation-sqlalchemy>=0.66b3",
     "fastapi[standard-no-fastapi-cloud-cli]>=0.165.0",
     "aiokafka>=0.15.0",
+    "redis>=8.2.1",
 ]
 
 
@@ -33,7 +34,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-watcher>=0.6.3",
     "ruff>=0.17.6",
-    "testcontainers[postgres]>=4.15.0",
+    "testcontainers[postgres,redis]>=4.15.0",
     "ty>=1.0.0",
 ]
 

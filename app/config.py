@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
     KAFKA_USER_TOPIC: str = "user-events"
     KAFKA_GROUP_ID: str = "welcome-notifier"
+    REDIS_URL: str = "redis://localhost:6379/0"
     CORS_ALLOW_ORIGINS: list[Annotated[str, AfterValidator(validate_origin)]] = []
     ENV: Env = Env.DEV
     LOG_LEVEL: Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"] = "INFO"
@@ -41,6 +42,8 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: SecretStr = SecretStr(DEFAULT_JWT_SECRET_KEY)
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    LOGIN_MAX_FAILURES: int = 5
+    LOGIN_FAILURE_WINDOW_MINUTES: int = 15
     OTEL_EXPORTER_OTLP_ENDPOINT: str | None = None
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

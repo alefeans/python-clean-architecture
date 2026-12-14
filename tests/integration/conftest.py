@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlmodel import SQLModel
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.community.redis import RedisContainer
 from testcontainers.core.container import Reaper
 
 from app.config import Settings, get_settings
@@ -45,6 +46,17 @@ def db_url(request: pytest.FixtureRequest) -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
+def redis_url(request: pytest.FixtureRequest) -> Iterator[str]:
+    # Opt-in reuse of an existing Redis. Tests flush its current database.
+    if url := os.environ.get("TEST_REDIS_URL"):
+        yield url
+        return
+    request.getfixturevalue("containers")
+    with RedisContainer("redis:8.2.13-alpine") as redis:
+        yield f"redis://{redis.get_container_host_ip()}:{redis.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture(scope="session")
 def alembic_config(db_url: str) -> Config:
     os.environ["DB_URL"] = db_url
     get_settings.cache_clear()
@@ -52,9 +64,9 @@ def alembic_config(db_url: str) -> Config:
 
 
 @pytest.fixture(scope="session")
-def settings(alembic_config: Config) -> Iterator[Settings]:
+def settings(alembic_config: Config, redis_url: str) -> Iterator[Settings]:
     command.upgrade(alembic_config, "head")
-    yield get_settings()
+    yield get_settings().model_copy(update={"REDIS_URL": redis_url})
     command.downgrade(alembic_config, "base")
 
 
@@ -74,3 +86,4 @@ async def client(app: FastAPI) -> AsyncGenerator[AsyncClient]:
             for table in reversed(SQLModel.metadata.sorted_tables):
                 await session.exec(table.delete())
             await session.commit()
+        await app.state.redis.flushdb()

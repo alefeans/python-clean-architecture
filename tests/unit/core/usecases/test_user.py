@@ -8,6 +8,7 @@ from app.core.entities.user import User
 from app.core.exceptions import (
     AuthenticationFailedError,
     InvalidUserError,
+    TooManyLoginAttemptsError,
     UserAlreadyExistsError,
     UserNotFoundError,
 )
@@ -46,6 +47,16 @@ def mock_hasher():
     hasher.hash.return_value = "hashed_password"
     hasher.verify.return_value = True
     return hasher
+
+
+@pytest.fixture
+def mock_attempts():
+    """Create login attempts that are not blocked."""
+    attempts = MagicMock()
+    attempts.blocked_for = AsyncMock(return_value=None)
+    attempts.record_failure = AsyncMock()
+    attempts.reset = AsyncMock()
+    return attempts
 
 
 @pytest.fixture
@@ -259,41 +270,69 @@ async def test_if_returns_none_when_updating_nonexisting_user(mock_user_uow):
     mock_user_uow.user_repo.update.assert_not_called()
 
 
-async def test_if_authenticates_user(mock_user_repo, mock_hasher, mock_user):
+async def test_if_authenticates_user(mock_user_repo, mock_hasher, mock_attempts, mock_user):
     mock_user_repo.get_by_email.return_value = mock_user
     mock_hasher.verify.return_value = True
 
-    use_case = AuthenticateUserUsecase(user_repo=mock_user_repo, hasher=mock_hasher)
-    result = await use_case.execute("test@test.com", "password")
+    use_case = AuthenticateUserUsecase(mock_user_repo, mock_hasher, mock_attempts)
+    result = await use_case.execute("Test@test.com", "password", "10.0.0.1")
 
     assert result is not None
     assert result.id == str(mock_user.id)
     assert result.email == mock_user.email.value
     mock_hasher.verify.assert_called_once_with("password", mock_user.password.value)
+    mock_attempts.reset.assert_awaited_once_with("test@test.com|10.0.0.1")
+    mock_attempts.record_failure.assert_not_called()
 
 
 async def test_if_returns_none_when_authenticating_nonexisting_user(
-    mock_user_repo, mock_hasher
+    mock_user_repo, mock_hasher, mock_attempts
 ):
     mock_user_repo.get_by_email.return_value = None
 
-    use_case = AuthenticateUserUsecase(user_repo=mock_user_repo, hasher=mock_hasher)
+    use_case = AuthenticateUserUsecase(mock_user_repo, mock_hasher, mock_attempts)
 
     with pytest.raises(AuthenticationFailedError):
-        await use_case.execute("test@test.com", "password")
+        await use_case.execute("test@test.com", "password", "10.0.0.1")
 
     mock_hasher.verify.assert_not_called()
+    mock_attempts.record_failure.assert_awaited_once_with("test@test.com|10.0.0.1")
 
 
 async def test_if_returns_none_when_authenticating_with_invalid_password(
-    mock_user_repo, mock_hasher, mock_user
+    mock_user_repo, mock_hasher, mock_attempts, mock_user
 ):
     mock_user_repo.get_by_email.return_value = mock_user
     mock_hasher.verify.return_value = False
 
-    use_case = AuthenticateUserUsecase(user_repo=mock_user_repo, hasher=mock_hasher)
+    use_case = AuthenticateUserUsecase(mock_user_repo, mock_hasher, mock_attempts)
 
     with pytest.raises(AuthenticationFailedError):
-        await use_case.execute("test@test.com", "invalid_password")
+        await use_case.execute("test@test.com", "invalid_password", "10.0.0.1")
 
     mock_hasher.verify.assert_called_once_with("invalid_password", mock_user.password.value)
+    mock_attempts.record_failure.assert_awaited_once_with("test@test.com|10.0.0.1")
+    mock_attempts.reset.assert_not_called()
+
+
+async def test_if_counts_failure_for_invalid_email(mock_user_repo, mock_hasher, mock_attempts):
+    use_case = AuthenticateUserUsecase(mock_user_repo, mock_hasher, mock_attempts)
+
+    with pytest.raises(AuthenticationFailedError):
+        await use_case.execute("not-an-email", "password", "10.0.0.1")
+
+    mock_user_repo.get_by_email.assert_not_called()
+    mock_attempts.record_failure.assert_awaited_once_with("not-an-email|10.0.0.1")
+
+
+async def test_if_blocks_before_checking_password(mock_user_repo, mock_hasher, mock_attempts):
+    mock_attempts.blocked_for.return_value = 42
+    use_case = AuthenticateUserUsecase(mock_user_repo, mock_hasher, mock_attempts)
+
+    with pytest.raises(TooManyLoginAttemptsError) as exc:
+        await use_case.execute("test@test.com", "password", "10.0.0.1")
+
+    assert exc.value.retry_after == 42
+    mock_user_repo.get_by_email.assert_not_called()
+    mock_hasher.verify.assert_not_called()
+    mock_attempts.record_failure.assert_not_called()

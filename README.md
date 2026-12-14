@@ -4,7 +4,7 @@
 
 <p align="left">
   <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=py,fastapi,postgres,kafka,docker,kubernetes&theme=dark" />
+    <img src="https://skillicons.dev/icons?i=py,fastapi,postgres,redis,kafka,docker,kubernetes&theme=dark" />
   </a>
 </p>
 
@@ -23,12 +23,13 @@ This template provides a solid foundation that can be easily extended for any do
 - Web framework: [FastAPI](https://fastapi.tiangolo.com/)
 - Web server: [Uvicorn](http://www.uvicorn.org/) via the [FastAPI CLI](https://fastapi.tiangolo.com/fastapi-cli/) (`fastapi dev` / `fastapi run`)
 - Database: [Postgres](https://www.postgresql.org/)
+- Cache: [Redis](https://redis.io/) with [redis-py](https://redis.readthedocs.io/) (login throttling counters)
 - Database migrations: [Alembic](https://alembic.sqlalchemy.org/en/latest/)
 - ORM: [SQLModel](https://sqlmodel.tiangolo.com/)
 - Messaging: [Apache Kafka](https://kafka.apache.org/) with [aiokafka](https://aiokafka.readthedocs.io/en/stable/)
 - Password hashing: [pwdlib](https://frankie567.github.io/pwdlib/) (Argon2)
 - Authentication: [OAuth2 + JWT (PyJWT)](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
-- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Postgres and Kafka, with the schema built from migrations)
+- Testing: [Pytest](https://docs.pytest.org/en/latest/) + [Testcontainers](https://testcontainers.com/) (real Postgres, Kafka, and Redis, with the schema built from migrations)
 - Logging: [structlog](https://www.structlog.org/) (pretty console in dev, JSON in prod, with trace ids)
 - Tracing: [OpenTelemetry](https://opentelemetry.io/) (FastAPI + SQLAlchemy spans, OTLP export, [Jaeger](https://www.jaegertracing.io/) locally)
 - CI: [GitHub Actions](.github/workflows/ci.yml) + [Dependabot](.github/dependabot.yml)
@@ -41,6 +42,7 @@ This template provides a solid foundation that can be easily extended for any do
 
 - **User Management**: Complete user CRUD operations with proper DTOs and use cases
 - **Authentication System**: JWT-based authentication with OAuth2 support
+- **Login Throttling**: Repeated failed logins for the same email and IP get `429` with `Retry-After`. The counters live in Redis
 - **Transactional Outbox**: Registration saves the user and a `user.created` event in one transaction. A relay publishes the event to Kafka, and a consumer sends a (simulated) welcome notification
 - **Clean Architecture Structure**: Well-organized layers with clear boundaries
 - **Value Objects**: Email, Password, and ID (UUID-validated) value objects with validation
@@ -123,7 +125,7 @@ make pre-commit-run
 
 ### Starting the Application
 
-With Docker, one command starts the API, the outbox relay, the welcome consumer, Postgres, Kafka and Jaeger. The API applies the migrations on startup:
+With Docker, one command starts the API, the outbox relay, the welcome consumer, Postgres, Kafka, Redis and Jaeger. The API applies the migrations on startup:
 
 ```sh
 # Production image
@@ -154,6 +156,8 @@ Without Docker, run the [init.sql](scripts/pg/init.sql) in your local Postgres, 
 uv run alembic upgrade head && uv run fastapi dev --port 8080
 ```
 
+Login throttling uses Redis at `REDIS_URL` (default `redis://localhost:6379/0`). Without it, logins still work, unthrottled.
+
 The relay and the consumer also need a Kafka broker in `KAFKA_BOOTSTRAP_SERVERS`:
 
 ```sh
@@ -163,7 +167,7 @@ uv run python -m app.infra.workers.welcome_consumer
 
 ### Kubernetes
 
-[k8s/base](k8s/base) deploys the API and both workers. It expects your own PostgreSQL, Kafka, and an `app-secrets` Secret with `DB_URL` and `JWT_SECRET_KEY`. [k8s/local](k8s/local) adds throwaway PostgreSQL and Kafka for a local cluster such as [kind](https://kind.sigs.k8s.io):
+[k8s/base](k8s/base) deploys the API and both workers. It expects your own PostgreSQL, Kafka, Redis, and an `app-secrets` Secret with `DB_URL` and `JWT_SECRET_KEY`. [k8s/local](k8s/local) adds throwaway PostgreSQL, Kafka, and Redis for a local cluster such as [kind](https://kind.sigs.k8s.io):
 
 ```sh
 make docker-build

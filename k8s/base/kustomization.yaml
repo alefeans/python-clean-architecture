@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# The app only. Point it at managed PostgreSQL and Kafka, and provide an
+# The app only. Point it at managed PostgreSQL, Kafka, and Redis, and provide an
 # `app-secrets` Secret with DB_URL and JWT_SECRET_KEY (see k8s/local).
 resources:
   - api.yaml
@@ -19,6 +19,7 @@ configMapGenerator:
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
       - KAFKA_USER_TOPIC=user-events
       - KAFKA_GROUP_ID=welcome-notifier
+      - REDIS_URL=redis://redis:6379/0
 
 labels:
   - pairs:
