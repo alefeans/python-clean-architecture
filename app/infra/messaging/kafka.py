@@ -46,7 +46,10 @@ async def ensure_topic(settings: Settings, topic: str) -> None:
 
 
 async def run_with_retry(
-    settings: Settings, topic: str, operation: Callable[[], Awaitable[None]]
+    settings: Settings,
+    topic: str,
+    operation: Callable[[], Awaitable[None]],
+    retry_on: tuple[type[Exception], ...] = (),
 ) -> None:
     delay = INITIAL_RETRY_DELAY_SECONDS
     while True:
@@ -56,7 +59,7 @@ async def run_with_retry(
             started = monotonic()
             await operation()
             return
-        except (KafkaError, OSError) as exc:
+        except (KafkaError, OSError, *retry_on) as exc:
             if started is not None and monotonic() - started >= MAX_RETRY_DELAY_SECONDS:
                 delay = INITIAL_RETRY_DELAY_SECONDS
             logger.warning("kafka_retry", error=type(exc).__name__, delay=delay)

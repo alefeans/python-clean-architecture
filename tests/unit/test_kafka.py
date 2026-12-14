@@ -110,6 +110,19 @@ async def test_retry_delay_resets_after_healthy_session(settings):
     assert sleep.await_args_list == [call(kafka.INITIAL_RETRY_DELAY_SECONDS)] * 2
 
 
+async def test_retries_extra_transient_errors(settings):
+    class DatabaseDown(Exception):
+        pass
+
+    operation = AsyncMock(side_effect=[DatabaseDown, None])
+    with (
+        patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
+        patch.object(asyncio, "sleep", new_callable=AsyncMock),
+    ):
+        await kafka.run_with_retry(settings, TOPIC, operation, retry_on=(DatabaseDown,))
+    assert operation.await_count == 2
+
+
 async def test_failed_notification_is_retried_before_commit(settings):
     event = user_created()
     record = SimpleNamespace(
@@ -124,8 +137,11 @@ async def test_failed_notification_is_retried_before_commit(settings):
         consumer.stop = AsyncMock()
         consumer.commit = AsyncMock()
         consumer.__aiter__.return_value = [record]
+    inbox = MagicMock()
+    inbox.return_value.processed.add = AsyncMock(return_value=True)
     with (
         patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
+        patch.object(welcome_consumer, "InboxUnitOfWork", inbox),
         patch.object(welcome_consumer, "AIOKafkaConsumer", side_effect=[first, second]),
         patch.object(
             welcome_consumer.LoggingWelcomeNotifier, "send", side_effect=[OSError, None]

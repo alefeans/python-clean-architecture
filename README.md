@@ -41,7 +41,7 @@ This template provides a solid foundation that can be easily extended for any do
 
 - **User Management**: Complete user CRUD operations with proper DTOs and use cases
 - **Authentication System**: JWT-based authentication with OAuth2 support
-- **Transactional Outbox**: Registration saves the user and a `user.created` event in one transaction. A relay publishes the event to Kafka, and a consumer sends a (simulated) welcome notification
+- **Transactional Outbox**: Registration saves the user and a `user.created` event in one transaction. A relay publishes the event to Kafka, and an idempotent consumer sends a (simulated) welcome notification once per event
 - **Clean Architecture Structure**: Well-organized layers with clear boundaries
 - **Value Objects**: Email, Password, and ID (UUID-validated) value objects with validation
 - **Repository Pattern**: Abstract interfaces with concrete implementations
