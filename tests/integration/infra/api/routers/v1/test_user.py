@@ -2,10 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-
-@pytest.fixture
-def user_route():
-    return "/api/v1/users"
+USERS = "/api/v1/users"
 
 
 @pytest.fixture
@@ -22,104 +19,140 @@ def update_user_payload():
     return {"name": "Updated", "email": "updated@gmail.com"}
 
 
-async def test_get_user_not_found(client, user_route):
-    response = await client.get(f"{user_route}/{uuid4()}")
-    data, status_code = response.json(), response.status_code
+async def register(client, payload):
+    """Create a user and log in. Returns the user id and auth headers."""
+    response = await client.post(USERS, json=payload)
+    assert response.status_code == 201
+    token = await client.post(
+        "/api/v1/auth/token",
+        data={"username": payload["email"], "password": payload["password"]},
+    )
+    return response.json()["id"], {"Authorization": f"Bearer {token.json()['access_token']}"}
 
-    assert status_code == 404
-    assert data == {"detail": "User not found"}
+
+@pytest.fixture
+async def owner(client, create_user_payload):
+    return await register(client, create_user_payload)
 
 
-async def test_get_user_invalid_id(client, user_route):
-    response = await client.get(f"{user_route}/invalid-id")
+@pytest.fixture
+async def other(client):
+    return await register(
+        client, {"name": "Other", "email": "other@gmail.com", "password": "password"}
+    )
+
+
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+async def test_requires_a_token(client, owner, method):
+    user_id, _ = owner
+    kwargs = {"json": {"name": "x"}} if method == "patch" else {}
+    response = await getattr(client, method)(f"{USERS}/{user_id}", **kwargs)
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("method", ["get", "patch", "delete"])
+async def test_denies_access_to_another_user(client, owner, other, method):
+    user_id, _ = owner
+    _, other_headers = other
+    kwargs = {"json": {"name": "x"}} if method == "patch" else {}
+    response = await getattr(client, method)(
+        f"{USERS}/{user_id}", headers=other_headers, **kwargs
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Not allowed to access this user"}
+
+
+async def test_denies_unknown_ids_without_revealing_them(client, owner):
+    _, headers = owner
+    response = await client.get(f"{USERS}/{uuid4()}", headers=headers)
+
+    assert response.status_code == 403
+
+
+async def test_get_user_invalid_id(client, owner):
+    _, headers = owner
+    response = await client.get(f"{USERS}/invalid-id", headers=headers)
     data, status_code = response.json(), response.status_code
 
     assert status_code == 422
-    assert "detail" in data
-    assert len(data["detail"]) == 1
     error = data["detail"][0]
     assert error["loc"] == ["path", "user_id"]
     assert error["type"] == "uuid_parsing"
-    assert "Input should be a valid UUID" in error["msg"]
 
 
-async def test_create_user_persistence(client, user_route, create_user_payload):
-    create_response = await client.post(user_route, json=create_user_payload)
-    created, status_code = create_response.json(), create_response.status_code
+async def test_create_user_persistence(client, owner, create_user_payload):
+    user_id, headers = owner
+    response = await client.get(f"{USERS}/{user_id}", headers=headers)
+    fetched = response.json()
 
-    assert status_code == 201
-
-    get_response = await client.get(f"{user_route}/{created['id']}")
-    fetched, status_code = get_response.json(), get_response.status_code
-
-    assert status_code == 200
-    assert created["name"] == fetched["name"]
-    assert created["email"] == fetched["email"]
+    assert response.status_code == 200
+    assert fetched["name"] == create_user_payload["name"]
+    assert fetched["email"] == create_user_payload["email"]
 
 
-async def test_create_user_conflict(client, user_route, create_user_payload):
-    await client.post(user_route, json=create_user_payload)
-    response = await client.post(user_route, json=create_user_payload)
-    data, status_code = response.json(), response.status_code
+async def test_create_user_conflict(client, create_user_payload):
+    await client.post(USERS, json=create_user_payload)
+    response = await client.post(USERS, json=create_user_payload)
 
-    assert status_code == 409
-    assert data == {"detail": "User already exists"}
-
-
-async def test_delete_user_not_found(client, user_route):
-    response = await client.delete(f"{user_route}/{uuid4()}")
-    data, status_code = response.json(), response.status_code
-
-    assert status_code == 404
-    assert data == {"detail": "User not found"}
+    assert response.status_code == 409
+    assert response.json() == {"detail": "User already exists"}
 
 
-async def test_delete_user_successfully(client, user_route, create_user_payload):
-    create_response = await client.post(user_route, json=create_user_payload)
-    _id = create_response.json()["id"]
-    delete_response = await client.delete(f"{user_route}/{_id}")
+async def test_create_user_rejects_invalid_data(client, create_user_payload):
+    create_user_payload["password"] = "short"
+    response = await client.post(USERS, json=create_user_payload)
+
+    assert response.status_code == 400
+
+
+async def test_patch_user_rejects_invalid_email(client, owner):
+    user_id, headers = owner
+    response = await client.patch(
+        f"{USERS}/{user_id}", json={"email": "not-an-email"}, headers=headers
+    )
+
+    assert response.status_code == 400
+
+
+async def test_delete_user_successfully(client, owner):
+    user_id, headers = owner
+    delete_response = await client.delete(f"{USERS}/{user_id}", headers=headers)
 
     assert delete_response.status_code == 204
-    assert (await client.get(f"{user_route}/{_id}")).status_code == 404
+    # The account is gone, so its token no longer identifies anyone.
+    assert (await client.get(f"{USERS}/{user_id}", headers=headers)).status_code == 401
 
 
-async def test_patch_user_not_found(client, user_route, update_user_payload):
-    response = await client.patch(f"{user_route}/{uuid4()}", json=update_user_payload)
-    data, status_code = response.json(), response.status_code
+async def test_patch_all_user_data_successfully(client, owner, update_user_payload):
+    user_id, headers = owner
+    response = await client.patch(
+        f"{USERS}/{user_id}", json=update_user_payload, headers=headers
+    )
 
-    assert status_code == 404
-    assert data == {"detail": "User not found"}
-
-
-async def test_patch_all_user_data_successfully(
-    client, user_route, create_user_payload, update_user_payload
-):
-    create_response = await client.post(user_route, json=create_user_payload)
-    _id = create_response.json()["id"]
-    patch_response = await client.patch(f"{user_route}/{_id}", json=update_user_payload)
-
-    assert patch_response.status_code == 200
-    assert patch_response.json()["name"] == update_user_payload["name"]
-    assert patch_response.json()["email"] == update_user_payload["email"]
+    assert response.status_code == 200
+    assert response.json()["name"] == update_user_payload["name"]
+    assert response.json()["email"] == update_user_payload["email"]
 
 
 async def test_patch_partial_user_data_successfully(
-    client, user_route, create_user_payload, update_user_payload
+    client, owner, create_user_payload, update_user_payload
 ):
-    create_response = await client.post(user_route, json=create_user_payload)
-    _id = create_response.json()["id"]
-
+    user_id, headers = owner
     update_user_payload["email"] = create_user_payload["email"]
-    patch_response = await client.patch(f"{user_route}/{_id}", json=update_user_payload)
+    response = await client.patch(
+        f"{USERS}/{user_id}", json=update_user_payload, headers=headers
+    )
 
-    assert patch_response.status_code == 200
-    assert patch_response.json()["name"] == update_user_payload["name"]
-    assert patch_response.json()["email"] == create_user_payload["email"]
+    assert response.status_code == 200
+    assert response.json()["name"] == update_user_payload["name"]
+    assert response.json()["email"] == create_user_payload["email"]
 
-    del update_user_payload["email"]
-    update_user_payload["name"] = "only name"
-    patch_response = await client.patch(f"{user_route}/{_id}", json=update_user_payload)
+    response = await client.patch(
+        f"{USERS}/{user_id}", json={"name": "only name"}, headers=headers
+    )
 
-    assert patch_response.status_code == 200
-    assert patch_response.json()["name"] == update_user_payload["name"]
-    assert patch_response.json()["email"] == create_user_payload["email"]
+    assert response.status_code == 200
+    assert response.json()["name"] == "only name"
+    assert response.json()["email"] == create_user_payload["email"]
