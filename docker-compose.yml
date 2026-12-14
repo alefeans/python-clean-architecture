@@ -47,7 +47,7 @@ services:
     # Production app (optimized image)
     app:
         <<: *base
-        command: /bin/sh -c "alembic upgrade head && fastapi run --port 8080"
+        command: /bin/sh -c "alembic upgrade head && exec fastapi run --port 8080"
         environment:
           <<: *env
           OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"
@@ -64,7 +64,7 @@ services:
     # Development app (with hot reload)
     app-dev:
         <<: *dev-base
-        command: /bin/sh -c "alembic upgrade head && fastapi dev --host 0.0.0.0 --port 8080"
+        command: /bin/sh -c "alembic upgrade head && exec fastapi dev --host 0.0.0.0 --port 8080"
         environment:
           <<: *env
           OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger:4318"

@@ -29,3 +29,4 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         await engine.dispose()
         SQLAlchemyInstrumentor().uninstrument()
         logger.info("db_engine_disposed")
+        logger.info("app_stopped")
