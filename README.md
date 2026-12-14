@@ -4,7 +4,7 @@
 
 <p align="left">
   <a href="https://skillicons.dev">
-    <img src="https://skillicons.dev/icons?i=py,fastapi,postgres,kafka,docker&theme=dark" />
+    <img src="https://skillicons.dev/icons?i=py,fastapi,postgres,kafka,docker,kubernetes&theme=dark" />
   </a>
 </p>
 
@@ -16,6 +16,7 @@ This template provides a solid foundation that can be easily extended for any do
 
 - Language: [Python 3.15](https://www.python.org/)
 - Container: [Docker](https://www.docker.com/), and [Docker Compose](https://docs.docker.com/compose/)
+- Deployment: [Kubernetes](https://kubernetes.io/) manifests with [Kustomize](https://kustomize.io/)
 - Package management: [uv](https://docs.astral.sh/uv/)
 - Web framework: [FastAPI](https://fastapi.tiangolo.com/)
 - Web server: [Uvicorn](http://www.uvicorn.org/) via the [FastAPI CLI](https://fastapi.tiangolo.com/fastapi-cli/) (`fastapi dev` / `fastapi run`)
