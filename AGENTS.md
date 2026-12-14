@@ -25,6 +25,17 @@ can understand, run, and safely adapt to a production service.
 - Follow [CI](.github/workflows/ci.yml) for checks. Investigate failures and
   flaky tests. Do not weaken checks to make them pass.
 
+## Commands
+
+- `make deps` installs dependencies. `make help` lists every target.
+- `make pre-commit-run` runs the lint, format, and type checks that CI runs.
+- `make unit-tests` needs no services. `make all-tests` also needs Docker for
+  the integration tests. CI also requires 95% coverage (`make coverage`).
+- `make docker-up` runs the API, outbox relay, and welcome consumer.
+- `uv run alembic revision --autogenerate -m "<change>"` creates a migration.
+  Review it before committing.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).
+
 ## Working conventions
 
 - Lead with the outcome. Be concise and precise. Use plain hyphens instead of
