@@ -26,14 +26,14 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
-# Create non-root user for security
-RUN groupadd -r appuser && useradd -r -g appuser appuser
+# Create a non-root user with a fixed UID so Kubernetes can enforce runAsNonRoot
+RUN groupadd -r -g 10001 appuser && useradd -r -u 10001 -g appuser appuser
 
 WORKDIR /app
 
 COPY --from=builder --chown=appuser:appuser /app /app
 
-USER appuser
+USER 10001
 
 EXPOSE 8080
 

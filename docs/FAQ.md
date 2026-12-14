@@ -232,6 +232,16 @@ Every event shares the same envelope:
 
 The API does not depend on Kafka, so Kafka is not part of its readiness. The relay and the consumer retry Kafka connections on their own.
 
+### Q: How is it deployed to Kubernetes?
+
+[k8s/base](../k8s/base) runs three Deployments from the same image: the API behind a Service, the outbox relay, and the welcome consumer. Each API pod:
+
+- Runs `alembic upgrade head` in an init container. A PostgreSQL advisory lock in the [Alembic env](../app/infra/db/migrations/env.py) makes concurrent runs wait, so the first pod migrates and the rest find the schema at head. Keep migrations backward compatible, since old pods keep serving during a rollout.
+- Gets traffic only once `/health-check/ready` passes, and is restarted if `/health-check/live` fails.
+- Sleeps 5 seconds in `preStop`, so the Service stops routing to it before it receives SIGTERM.
+
+The workers have no probes. They retry PostgreSQL and Kafka failures themselves, and Kubernetes restarts them if they exit. Run one relay replica to publish events in order, and at most one consumer replica per topic partition.
+
 ### Q: How is CORS configured?
 
 `CORS_ALLOW_ORIGINS` takes a JSON array of origins. Unset or `[]` disables CORS.

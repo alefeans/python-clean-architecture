@@ -81,3 +81,5 @@ jobs:
             -e GRYPE_DB_CACHE_DIR=/db "$GRYPE_IMAGE" docker-archive:/app.tar \
             --only-fixed --show-suppressed --fail-on high
       - run: docker build --file Dockerfile.dev .
+      - name: Render Kubernetes manifests
+        run: kubectl kustomize k8s/local > /dev/null
