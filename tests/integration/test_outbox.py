@@ -29,7 +29,13 @@ async def test_only_creation_enqueues_one_event(client, app):
     assert response.status_code == 201
     user_id = response.json()["id"]
     assert (await client.post("/api/v1/users", json=USER)).status_code == 409
-    assert (await client.delete(f"/api/v1/users/{user_id}")).status_code == 204
+    token = await client.post(
+        "/api/v1/auth/token", data={"username": USER["email"], "password": USER["password"]}
+    )
+    headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
+    assert (
+        await client.delete(f"/api/v1/users/{user_id}", headers=headers)
+    ).status_code == 204
     [row] = await pending(app)
     assert row.id != UUID(user_id)
     assert (row.event_type, row.version) == ("user.created", 1)

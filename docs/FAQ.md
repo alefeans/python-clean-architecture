@@ -258,6 +258,7 @@ OAuth2 + JWT implementation:
 1. User submits credentials to `/api/v1/auth/token` (form data, not JSON - OAuth2 spec requirement)
 2. System validates and returns JWT access token
 3. Protected endpoints require `Authorization: Bearer <token>` header
+4. `GET`, `PATCH` and `DELETE /api/v1/users/{user_id}` only work on the caller's own account. Registration (`POST /api/v1/users`) stays public
 
 Logging in:
 
@@ -304,7 +305,7 @@ sequenceDiagram
         Router-->>Client: 401 Unauthorized
     else valid token
         Tokens-->>Router: user_id
-        Router->>Lookup: execute(user_id)
+        Router->>Lookup: execute(user_id, actor_id=user_id)
         Lookup->>DB: get_by_id(user_id)
         DB-->>Lookup: user or nothing
         alt unknown user
@@ -316,6 +317,32 @@ sequenceDiagram
         end
     end
 ```
+
+Acting on a user account:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client
+    participant Router as API router
+    participant Update as UpdateUserUsecase
+    participant DB as Postgres
+
+    Client->>Router: PATCH /api/v1/users/{user_id} with bearer token
+    Note over Router: resolve the caller as above (401 if the token is invalid)
+    Router->>Update: execute(user_id, actor_id, changes)
+    alt user_id is not the caller
+        Update-->>Router: PermissionDeniedError
+        Router-->>Client: 403 Forbidden
+    else own account
+        Update->>DB: get_by_id(user_id), update(user)
+        DB-->>Update: updated user
+        Update-->>Router: UserResponse
+        Router-->>Client: 200 user
+    end
+```
+
+The ownership rule lives in the use cases, not the router, so every entrypoint gets it. The check runs before any lookup, so a 403 never reveals whether another user's ID exists. Real services usually add roles or permissions on top, for example letting an admin manage any account.
 
 **Important**: OAuth2 requires `username` field even when using email:
 
