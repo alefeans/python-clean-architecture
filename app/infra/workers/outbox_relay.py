@@ -54,6 +54,7 @@ async def main() -> None:
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
     with suppress(asyncio.CancelledError):
         await task
+    logger.info("outbox_relay_stopped")
 
 
 if __name__ == "__main__":
