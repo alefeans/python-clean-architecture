@@ -373,7 +373,11 @@ The token endpoint blocks password guessing. After `LOGIN_MAX_FAILURES` (5) fail
 - **A Redis outage fails open.** Logins keep working without throttling, and each skipped check logs `login_throttle_unavailable`. Failing closed would lock every user out during an outage. For the same reason, Redis isn't part of `/health-check/ready`: the API can still serve without it.
 - **General request rate limiting** (per IP, per route) belongs in the ingress or API gateway, before requests reach the app.
 
-Behind a proxy or load balancer, the app must see the real client IP. `fastapi run` reads `X-Forwarded-For`, but only trusts it from `127.0.0.1` by default. Set `FORWARDED_ALLOW_IPS` to your proxy's addresses, or every client shares the proxy's IP and one attacker can block a user for everyone.
+Behind a proxy, ingress, or load balancer, the app must see the real client IP. `fastapi run` reads `X-Forwarded-For`, but only trusts it from `127.0.0.1` by default.
+
+- Not set: every client shares the proxy's IP, so one attacker can block a user for everyone.
+- Set to `*`: the app takes the first `X-Forwarded-For` entry, which the client controls, so an attacker can fake a new IP for each guess and bypass throttling.
+- Set to your proxy's IPs or CIDR (for example, the ingress controller's pod range): the app skips those and uses the address the proxy actually saw.
 
 ### Q: How is error handling structured?
 

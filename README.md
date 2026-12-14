@@ -177,7 +177,7 @@ kubectl -n python-clean-architecture wait --for=condition=Available deploy --all
 kubectl -n python-clean-architecture port-forward svc/api 8080:80
 ```
 
-Then run the same `curl` commands, and read the worker logs with `kubectl -n python-clean-architecture logs deploy/outbox-relay`. For production, add an overlay that sets your image and gets the secret from your secret manager.
+Then run the same `curl` commands, and read the worker logs with `kubectl -n python-clean-architecture logs deploy/outbox-relay`. For production, add an overlay that sets your image and gets the secret from your secret manager. If the API sits behind an ingress or load balancer, also set `FORWARDED_ALLOW_IPS` to its IPs or CIDR, so [login throttling](docs/FAQ.md#q-how-is-login-rate-limited) sees each client's real IP.
 
 ### Tests
 

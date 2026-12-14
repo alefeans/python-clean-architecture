@@ -20,6 +20,9 @@ configMapGenerator:
       - KAFKA_USER_TOPIC=user-events
       - KAFKA_GROUP_ID=welcome-notifier
       - REDIS_URL=redis://redis:6379/0
+      # Behind an ingress, add FORWARDED_ALLOW_IPS=<your ingress controller's IPs or CIDR>
+      # in your overlay. Otherwise login throttling sees every user as the ingress's IP.
+      # Never use "*": clients could then fake their IP and bypass throttling.
 
 labels:
   - pairs:
