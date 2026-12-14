@@ -45,6 +45,7 @@ This template provides a solid foundation that can be easily extended for any do
 - **Unit of Work Pattern**: Transaction management across repositories
 - **Centralized Exception Handling**: Domain-specific exceptions for better error management
 - **Health Checks**: Separate liveness and readiness endpoints
+- **Kubernetes Manifests**: Kustomize base for the API and workers, plus a local overlay with PostgreSQL and Kafka
 - **Comprehensive Tests**: Unit tests using mocks and integration tests against real services
 - **Development Tools**: Hot reload, test watch mode, and pre-commit hooks
 
@@ -156,6 +157,20 @@ The relay and the consumer also need a Kafka broker in `KAFKA_BOOTSTRAP_SERVERS`
 uv run python -m app.infra.workers.outbox_relay
 uv run python -m app.infra.workers.welcome_consumer
 ```
+
+### Kubernetes
+
+[k8s/base](k8s/base) deploys the API and both workers. It expects your own PostgreSQL, Kafka, and an `app-secrets` Secret with `DB_URL` and `JWT_SECRET_KEY`. [k8s/local](k8s/local) adds throwaway PostgreSQL and Kafka for a local cluster such as [kind](https://kind.sigs.k8s.io):
+
+```sh
+make docker-build
+kind load docker-image python-template:production
+kubectl apply -k k8s/local
+kubectl -n python-clean-architecture wait --for=condition=Available deploy --all --timeout=5m
+kubectl -n python-clean-architecture port-forward svc/api 8080:80
+```
+
+Then run the same `curl` commands, and read the worker logs with `kubectl -n python-clean-architecture logs deploy/outbox-relay`. For production, add an overlay that sets your image and gets the secret from your secret manager.
 
 ### Tests
 

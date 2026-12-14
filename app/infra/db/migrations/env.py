@@ -2,7 +2,7 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlmodel import SQLModel
@@ -57,10 +57,19 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+# Any constant works; it only needs to be the same for every migration run.
+MIGRATION_LOCK_ID = 1
+
+
 def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
+        # Replicas that start together run migrations one at a time. The others wait, then
+        # find the database already at head.
+        connection.execute(
+            text("SELECT pg_advisory_xact_lock(:id)"), {"id": MIGRATION_LOCK_ID}
+        )
         context.run_migrations()
 
 

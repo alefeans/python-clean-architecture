@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The app only. Point it at managed PostgreSQL and Kafka, and provide an
+# `app-secrets` Secret with DB_URL and JWT_SECRET_KEY (see k8s/local).
+resources:
+  - api.yaml
+  - outbox-relay.yaml
+  - welcome-consumer.yaml
+
+# The hash suffix restarts the pods when a value changes.
+configMapGenerator:
+  - name: app-config
+    literals:
+      - ENV=prod
+      - APP_DEBUG=false
+      - LOG_LEVEL=INFO
+      - CORS_ALLOW_ORIGINS=[]
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - KAFKA_USER_TOPIC=user-events
+      - KAFKA_GROUP_ID=welcome-notifier
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: python-clean-architecture
