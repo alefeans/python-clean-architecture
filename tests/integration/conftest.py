@@ -9,20 +9,37 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlmodel import SQLModel
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.core.container import Reaper
 
 from app.config import Settings, get_settings
 from app.infra.api.app import create_app
 
 
 @pytest.fixture(scope="session")
-def db_url() -> Iterator[str]:
+def containers() -> None:
+    """Start the Ryuk reaper that removes test containers, even after a crash."""
+    # Docker Desktop cannot mount its host-side socket path into Ryuk; the VM path works everywhere
+    os.environ.setdefault("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+    # Docker Desktop can report Ryuk as running before it publishes its port, and Testcontainers
+    # reads the port only once. Start Ryuk again until the port is ready.
+    for attempt in range(5):
+        try:
+            Reaper.get_instance()
+            return
+        except ConnectionError:
+            Reaper.delete_instance()
+            if attempt == 4:
+                raise
+
+
+@pytest.fixture(scope="session")
+def db_url(request: pytest.FixtureRequest) -> Iterator[str]:
     # Opt-in reuse of an existing database (e.g. `docker compose run tests`). Its data is wiped,
     # so this deliberately ignores DB_URL, which may point at a dev database.
     if url := os.environ.get("TEST_DB_URL"):
         yield url
         return
-    # Docker Desktop cannot mount its host-side socket path into Ryuk; the VM path works everywhere
-    os.environ.setdefault("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+    request.getfixturevalue("containers")
     with PostgresContainer("postgres:19.0-alpine", driver="asyncpg") as postgres:
         yield postgres.get_connection_url()
 

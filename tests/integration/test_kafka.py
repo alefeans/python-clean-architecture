@@ -20,12 +20,12 @@ from app.infra.workers import outbox_relay, welcome_consumer
 
 
 @pytest.fixture(scope="session")
-def broker():
+def broker(request):
     if servers := os.environ.get("TEST_KAFKA_BOOTSTRAP_SERVERS"):
         yield servers
         return
 
-    os.environ.setdefault("TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE", "/var/run/docker.sock")
+    request.getfixturevalue("containers")
     # Kafka advertises its host port to clients, so choose it before starting the broker.
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
