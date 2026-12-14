@@ -12,7 +12,6 @@ class ProcessedEventRepository:
         self.session = session
 
     async def add(self, event_id: UUID) -> bool:
-        # A concurrent insert of the same ID waits for the other transaction, then conflicts.
         statement = (
             insert(ProcessedEvent)
             .values(id=event_id)
