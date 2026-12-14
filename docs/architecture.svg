@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 850" width="1500" height="850" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 800" width="1500" height="800" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker><marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ea580c"/></marker><marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7c3aed"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b45309"/></marker></defs>
-<rect width="1500" height="850" rx="20" fill="#f8fafc"/>
+<rect width="1500" height="800" rx="20" fill="#f8fafc"/>
 <text x="40" y="58" font-size="26" font-weight="700" fill="#0f172a">Python Clean Architecture</text>
 <text x="40" y="86" font-size="15" fill="#475569">Dependencies point inward: use cases depend on the domain and on ports, and infra implements the ports.</text>
 <rect x="40" y="112" width="1420" height="120" rx="16" fill="#eff6ff" stroke="#2563eb" stroke-opacity="0.35" stroke-width="1.5"/>
@@ -78,17 +78,10 @@
 <rect x="700" y="700" width="720" height="64" rx="12" fill="#fff" stroke="#334155" stroke-opacity="1" stroke-width="1.5"/>
 <text x="1060.0" y="727" font-size="16" font-weight="700" text-anchor="middle" fill="#0f172a">Kafka</text>
 <text x="1060.0" y="749" font-size="13" text-anchor="middle" fill="#475569">user-events topic</text>
-<polyline points="285.0,632 285.0,698" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#af)"/>
-<circle cx="307.0" cy="665" r="11" fill="#ea580c"/><text x="307.0" y="669.5" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">1</text>
-<polyline points="625.0,632 600,698" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#af)"/>
-<polyline points="665.0,632 760,698" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#af)"/>
-<circle cx="645.0" cy="674" r="11" fill="#ea580c"/><text x="645.0" y="678.5" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">2</text>
-<polyline points="1420,732 1478,732 1478,172 1172,172" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#af)"/>
-<circle cx="1478" cy="450" r="11" fill="#ea580c"/><text x="1478" y="454.5" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">3</text>
-<circle cx="131" cy="806" r="11" fill="#ea580c"/><text x="131" y="810.5" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">1</text>
-<text x="150" y="811" font-size="13" text-anchor="start" fill="#0f172a">Register saves the user and its event in one transaction</text>
-<circle cx="611" cy="806" r="11" fill="#ea580c"/><text x="611" y="810.5" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">2</text>
-<text x="630" y="811" font-size="13" text-anchor="start" fill="#0f172a">The relay reads the event, publishes it, then deletes the row</text>
-<circle cx="1091" cy="806" r="11" fill="#ea580c"/><text x="1091" y="810.5" font-size="12" font-weight="700" text-anchor="middle" fill="#fff">3</text>
-<text x="1110" y="811" font-size="13" text-anchor="start" fill="#0f172a">The consumer handles it and sends the welcome</text>
+<polyline points="285.0,632 285.0,698" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#ar)"/>
+<polyline points="625.0,632 600,698" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#ar)"/>
+<polyline points="665.0,632 760,698" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#ar)"/>
+<text x="293.0" y="670" font-size="12" text-anchor="start" fill="#475569">connects to</text>
+<polyline points="1172,172 1478,172 1478,732 1422,732" fill="none" stroke="#475569" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#ar)"/>
+<text x="1468" y="192" font-size="12" text-anchor="end" fill="#475569">consumes</text>
 </svg>
