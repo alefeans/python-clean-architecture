@@ -2,8 +2,6 @@
 
 ## Architecture Overview
 
-![Architecture overview](architecture.svg)
-
 ### Q: What architectural pattern does this template follow?
 
 **Clean Architecture** with **Domain-Driven Design (DDD)** principles. The codebase is organized in concentric layers where dependencies flow inward:
