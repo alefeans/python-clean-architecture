@@ -150,7 +150,7 @@ async def test_failed_notification_is_retried_before_commit(settings):
     ):
         async with asyncio.timeout(2):
             await welcome_consumer.run(settings)
-    assert send.await_args_list == [call(event.payload.user_id)] * 2
+    assert send.await_args_list == [call(event.payload.user_id, idempotency_key=event.id)] * 2
     first.commit.assert_not_awaited()
     first.stop.assert_awaited_once()
     second.commit.assert_awaited_once_with({TopicPartition(settings.KAFKA_USER_TOPIC, 2): 8})

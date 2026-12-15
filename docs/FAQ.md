@@ -200,7 +200,7 @@ sequenceDiagram
                 Consumer->>Kafka: commit offset + 1
             else new ID
                 DB-->>UC: row inserted
-                UC->>Notifier: send(user_id)
+                UC->>Notifier: send(user_id, idempotency_key=event ID)
                 alt notification sent
                     Notifier-->>UC: done
                     UC->>DB: COMMIT
@@ -220,7 +220,7 @@ sequenceDiagram
 ```
 
 Guarantees and trade-offs:
-- **At least once, handled once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. The consumer deduplicates by event ID, so the repeat is skipped. One window remains: if the notification succeeds but the commit of its ID fails, the event is redelivered and the welcome is sent again. Side effects that must never repeat need their own idempotency, such as an idempotency key on the email provider.
+- **At least once, handled once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. The consumer deduplicates by event ID, so the repeat is skipped. One window remains: if the notification succeeds but the commit of its ID fails, the event is redelivered and the welcome is sent again. A database transaction can't include an external call, so this window can't be closed on our side. The use case passes the event ID to the notifier as an idempotency key, so a real email provider that supports idempotency keys drops the repeat. The logging notifier only logs the key.
 - **The transaction stays open during the send.** The event ID commits only if the notification succeeds, the same way the relay deletes an outbox row only after Kafka acknowledges it. The cost is one database connection held for the length of the call, so a real notifier (an email API) needs a short timeout.
 - **The inbox stays small.** The topic keeps events for 7 days, and the consumer deletes `processed_events` rows older than that once an hour. Kafka can't redeliver an event it no longer has, so those rows are no longer needed. Both use the same `TOPIC_RETENTION` value in [kafka.py](../app/infra/messaging/kafka.py), so they can't drift apart.
 - **Ordering.** One relay publishes in creation order. Several relays can reorder events.

@@ -31,7 +31,7 @@ async def test_notifies_new_user_and_records_event():
         await HandleUserCreatedUsecase(inbox, notifier).execute(created) == HandleResult.SENT
     )
     inbox.processed.add.assert_awaited_once_with(created.id)
-    notifier.send.assert_awaited_once_with("42")
+    notifier.send.assert_awaited_once_with("42", idempotency_key=created.id)
     inbox.commit.assert_awaited_once()
 
 

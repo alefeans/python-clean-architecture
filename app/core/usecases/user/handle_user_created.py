@@ -28,5 +28,5 @@ class HandleUserCreatedUsecase:
                 await self.uow.processed.add(event.id)
             except EventAlreadyProcessedError:
                 return HandleResult.DUPLICATE
-            await self.notifier.send(event.payload.user_id)
+            await self.notifier.send(event.payload.user_id, idempotency_key=event.id)
         return HandleResult.SENT
