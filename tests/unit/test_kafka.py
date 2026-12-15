@@ -138,7 +138,7 @@ async def test_failed_notification_is_retried_before_commit(settings):
         consumer.commit = AsyncMock()
         consumer.__aiter__.return_value = [record]
     inbox = MagicMock()
-    inbox.return_value.processed.add = AsyncMock(return_value=True)
+    inbox.return_value.processed.add = AsyncMock()
     with (
         patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
         patch.object(welcome_consumer, "InboxUnitOfWork", inbox),

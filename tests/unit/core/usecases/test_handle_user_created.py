@@ -5,6 +5,7 @@ import pytest
 
 from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
+from app.core.exceptions import EventAlreadyProcessedError
 from app.core.ports.notification import WelcomeNotifier
 from app.core.ports.unit_of_work import UnitOfWork
 from app.core.usecases.user.handle_user_created import HandleResult, HandleUserCreatedUsecase
@@ -12,7 +13,8 @@ from app.core.usecases.user.handle_user_created import HandleResult, HandleUserC
 
 class FakeInbox(UnitOfWork):
     def __init__(self, seen: bool = False) -> None:
-        self.processed = Mock(add=AsyncMock(return_value=not seen))
+        duplicate = EventAlreadyProcessedError if seen else None
+        self.processed = Mock(add=AsyncMock(side_effect=duplicate))
         self.commit = AsyncMock()
         self.rollback = AsyncMock()
 

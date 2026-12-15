@@ -21,5 +21,9 @@ class InvalidUserError(DomainException):
     """Raised when user data is invalid."""
 
 
+class EventAlreadyProcessedError(DomainException):
+    """Raised when an event was already processed."""
+
+
 class PublicationError(DomainException):
     """Message delivery could not be confirmed."""

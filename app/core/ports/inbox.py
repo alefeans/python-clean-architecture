@@ -6,8 +6,12 @@ from app.core.ports.unit_of_work import UnitOfWork
 
 
 class ProcessedEvents(Protocol):
-    async def add(self, event_id: UUID) -> bool:
-        """Record the event in the caller's transaction. Return False if it was already there."""
+    async def add(self, event_id: UUID) -> None:
+        """Record the event in the caller's transaction.
+
+        Raises:
+            EventAlreadyProcessedError: If the event was already recorded.
+        """
         ...
 
     async def remove_older_than(self, cutoff: datetime) -> int:

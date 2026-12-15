@@ -3,6 +3,7 @@ from enum import StrEnum
 
 from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
+from app.core.exceptions import EventAlreadyProcessedError
 from app.core.ports.inbox import InboxUnitOfWork
 from app.core.ports.notification import WelcomeNotifier
 
@@ -23,7 +24,9 @@ class HandleUserCreatedUsecase:
         if event.event_type != UserCreated.EVENT_TYPE or event.version != UserCreated.VERSION:
             return HandleResult.UNSUPPORTED
         async with self.uow:
-            if not await self.uow.processed.add(event.id):
+            try:
+                await self.uow.processed.add(event.id)
+            except EventAlreadyProcessedError:
                 return HandleResult.DUPLICATE
             await self.notifier.send(event.payload.user_id)
         return HandleResult.SENT
