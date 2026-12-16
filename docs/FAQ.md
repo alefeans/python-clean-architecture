@@ -169,7 +169,7 @@ sequenceDiagram
 
 #### 3. Consume
 
-The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py). Kafka delivers at least once, so the use case makes the consumer **idempotent**: in one transaction, it records the event ID in the `processed_events` table through the [inbox port](../app/core/ports/inbox.py), then sends the welcome through the [WelcomeNotifier port](../app/core/ports/notification.py). A redelivered event finds its ID already recorded and is skipped. If the notification fails, the transaction rolls back and the offset is not committed, so the event is redelivered and handled again.
+The [welcome consumer](../app/infra/workers/welcome_consumer.py) passes each decoded record to [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py). Kafka can deliver a record more than once, so in one transaction the use case records the event ID in `processed_events`, then sends the welcome. A redelivered event finds its ID already recorded and is skipped. If the send fails, the transaction rolls back and the offset isn't committed, so Kafka redelivers the event and it is retried.
 
 ```mermaid
 sequenceDiagram
