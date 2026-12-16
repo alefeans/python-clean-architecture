@@ -110,6 +110,19 @@ async def test_retry_delay_resets_after_healthy_session(settings):
     assert sleep.await_args_list == [call(kafka.INITIAL_RETRY_DELAY_SECONDS)] * 2
 
 
+async def test_retries_extra_transient_errors(settings):
+    class DatabaseDown(Exception):
+        pass
+
+    operation = AsyncMock(side_effect=[DatabaseDown, None])
+    with (
+        patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
+        patch.object(asyncio, "sleep", new_callable=AsyncMock),
+    ):
+        await kafka.run_with_retry(settings, TOPIC, operation, retry_on=(DatabaseDown,))
+    assert operation.await_count == 2
+
+
 async def test_failed_notification_is_retried_before_commit(settings):
     event = user_created()
     record = SimpleNamespace(
@@ -124,8 +137,12 @@ async def test_failed_notification_is_retried_before_commit(settings):
         consumer.stop = AsyncMock()
         consumer.commit = AsyncMock()
         consumer.__aiter__.return_value = [record]
+    inbox = MagicMock()
+    inbox.return_value.processed.add = AsyncMock()
     with (
         patch.object(kafka, "ensure_topic", new_callable=AsyncMock),
+        patch.object(welcome_consumer, "InboxUnitOfWork", inbox),
+        patch.object(welcome_consumer, "prune_periodically", new_callable=AsyncMock),
         patch.object(welcome_consumer, "AIOKafkaConsumer", side_effect=[first, second]),
         patch.object(
             welcome_consumer.LoggingWelcomeNotifier, "send", side_effect=[OSError, None]
@@ -133,7 +150,7 @@ async def test_failed_notification_is_retried_before_commit(settings):
     ):
         async with asyncio.timeout(2):
             await welcome_consumer.run(settings)
-    assert send.await_args_list == [call(event.payload.user_id)] * 2
+    assert send.await_args_list == [call(event.payload.user_id, idempotency_key=event.id)] * 2
     first.commit.assert_not_awaited()
     first.stop.assert_awaited_once()
     second.commit.assert_awaited_once_with({TopicPartition(settings.KAFKA_USER_TOPIC, 2): 8})
@@ -151,3 +168,16 @@ def test_consumer_propagates_output_failure():
     )
     with pytest.raises(OSError):
         welcome_consumer.ConsumerStreamHandler(stream).handle(record)
+
+
+async def test_pruning_survives_database_errors():
+    failing = MagicMock()
+    failing.return_value.execute = AsyncMock(side_effect=OSError)
+    with (
+        patch.object(welcome_consumer, "InboxUnitOfWork"),
+        patch.object(welcome_consumer, "PruneProcessedEventsUsecase", failing),
+        patch.object(asyncio, "sleep", AsyncMock(side_effect=[None, asyncio.CancelledError])),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await welcome_consumer.prune_periodically(MagicMock())
+    assert failing.return_value.execute.await_count == 2

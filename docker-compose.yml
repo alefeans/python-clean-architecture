@@ -169,7 +169,11 @@ services:
         restart: unless-stopped
         healthcheck:
           disable: true
-        depends_on: [kafka]
+        depends_on:
+          pg-db:
+            condition: service_healthy
+          kafka:
+            condition: service_started
         networks: [app-network]
 
     pg-db:

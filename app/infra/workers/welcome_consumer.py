@@ -3,19 +3,26 @@ import logging
 import signal
 import sys
 from contextlib import suppress
+from typing import Final
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings, get_settings
 from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
-from app.core.usecases.user.handle_user_created import HandleUserCreatedUsecase
-from app.infra.messaging.kafka import run_with_retry
+from app.core.usecases.inbox import PruneProcessedEventsUsecase
+from app.core.usecases.user.handle_user_created import HandleResult, HandleUserCreatedUsecase
+from app.infra.db import SessionMaker, create_sessionmaker
+from app.infra.db.unit_of_work.inbox import InboxUnitOfWork
+from app.infra.messaging.kafka import TOPIC_RETENTION, run_with_retry
 from app.infra.notifications.welcome import LoggingWelcomeNotifier
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
+PRUNE_INTERVAL_SECONDS: Final = 3600
 event_decoder = TypeAdapter(Event[UserCreated])
 
 
@@ -34,8 +41,8 @@ def decode(value: bytes | None) -> Event[UserCreated] | None:
         return None
 
 
-async def consume(settings: Settings) -> None:
-    handler = HandleUserCreatedUsecase(LoggingWelcomeNotifier(logger))
+async def consume(settings: Settings, sessions: SessionMaker) -> None:
+    notifier = LoggingWelcomeNotifier(logger)
     consumer = AIOKafkaConsumer(
         settings.KAFKA_USER_TOPIC,
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
@@ -46,8 +53,14 @@ async def consume(settings: Settings) -> None:
     try:
         await consumer.start()
         async for record in consumer:
-            event = decode(record.value)
-            if event is None or not await handler.execute(event):
+            if (event := decode(record.value)) is None:
+                result = HandleResult.UNSUPPORTED
+            else:
+                usecase = HandleUserCreatedUsecase(InboxUnitOfWork(sessions()), notifier)
+                result = await usecase.execute(event)
+                if result == HandleResult.DUPLICATE:
+                    logger.info("duplicate_event_skipped", event_id=str(event.id))
+            if result == HandleResult.UNSUPPORTED:
                 logger.warning(
                     "invalid_event",
                     topic=record.topic,
@@ -60,9 +73,34 @@ async def consume(settings: Settings) -> None:
         await consumer.stop()
 
 
+async def prune_periodically(sessions: SessionMaker) -> None:
+    while True:
+        try:
+            usecase = PruneProcessedEventsUsecase(InboxUnitOfWork(sessions()), TOPIC_RETENTION)
+            if removed := await usecase.execute():
+                logger.info("processed_events_pruned", count=removed)
+        except (DBAPIError, OSError) as exc:
+            logger.warning("prune_retry", error=type(exc).__name__)
+        await asyncio.sleep(PRUNE_INTERVAL_SECONDS)
+
+
 async def run(settings: Settings) -> None:
-    # Rejoin from committed offsets after any transient failure.
-    await run_with_retry(settings, settings.KAFKA_USER_TOPIC, lambda: consume(settings))
+    engine = create_async_engine(str(settings.DB_URL))
+    sessions = create_sessionmaker(engine)
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            # Rejoin from committed offsets after any transient Kafka or database failure.
+            tasks.create_task(
+                run_with_retry(
+                    settings,
+                    settings.KAFKA_USER_TOPIC,
+                    lambda: consume(settings, sessions),
+                    retry_on=(DBAPIError,),
+                )
+            )
+            tasks.create_task(prune_periodically(sessions))
+    finally:
+        await engine.dispose()
 
 
 async def main() -> None:

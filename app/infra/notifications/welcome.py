@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from uuid import UUID
 
 from structlog.stdlib import BoundLogger
 
@@ -9,5 +10,7 @@ class LoggingWelcomeNotifier:
 
     logger: BoundLogger
 
-    async def send(self, user_id: str) -> None:
-        self.logger.info("welcome_notification_sent", user_id=user_id)
+    async def send(self, user_id: str, idempotency_key: UUID) -> None:
+        self.logger.info(
+            "welcome_notification_sent", user_id=user_id, idempotency_key=str(idempotency_key)
+        )

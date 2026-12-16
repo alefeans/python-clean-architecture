@@ -169,7 +169,7 @@ sequenceDiagram
 
 #### 3. Consume
 
-The [welcome consumer](../app/infra/workers/welcome_consumer.py) decodes each record and calls [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py), which sends the welcome notification through the [WelcomeNotifier port](../app/core/ports/notification.py). The offset is committed only after the notification succeeds, so a failure redelivers the event.
+The [welcome consumer](../app/infra/workers/welcome_consumer.py) passes each decoded record to [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py). Kafka can deliver a record more than once, so in one transaction the use case records the event ID in `processed_events`, then sends the welcome. A redelivered event finds its ID already recorded and is skipped. If the send fails, the transaction rolls back and the offset isn't committed, so Kafka redelivers the event and it is retried.
 
 ```mermaid
 sequenceDiagram
@@ -177,6 +177,7 @@ sequenceDiagram
     participant Kafka
     participant Consumer as welcome consumer
     participant UC as HandleUserCreatedUsecase
+    participant DB as Postgres
     participant Notifier as WelcomeNotifier
 
     Kafka->>Consumer: record from user-events
@@ -187,35 +188,50 @@ sequenceDiagram
     else decoded
         Consumer->>UC: execute(event)
         alt unsupported type or version
-            UC-->>Consumer: False
+            UC-->>Consumer: UNSUPPORTED
             Note over Consumer: log invalid_event
             Consumer->>Kafka: commit offset + 1 (skip record)
         else user.created v1
-            UC->>Notifier: send(user_id)
-            alt notification sent
-                Notifier-->>UC: done
-                UC-->>Consumer: True
+            UC->>DB: INSERT event ID ON CONFLICT DO NOTHING
+            alt ID already recorded
+                DB-->>UC: no row inserted
+                UC-->>Consumer: DUPLICATE
+                Note over Consumer: log duplicate_event_skipped
                 Consumer->>Kafka: commit offset + 1
-            else notification fails
-                Notifier-->>UC: error
-                UC-->>Consumer: error
-                Consumer->>Kafka: rejoin without committing (event redelivered)
+            else new ID
+                DB-->>UC: row inserted
+                UC->>Notifier: send(user_id, idempotency_key=event ID)
+                alt notification sent
+                    Notifier-->>UC: done
+                    UC->>DB: COMMIT
+                    DB-->>UC: committed
+                    UC-->>Consumer: SENT
+                    Consumer->>Kafka: commit offset + 1
+                else notification fails
+                    Notifier-->>UC: error
+                    UC->>DB: ROLLBACK (ID not recorded)
+                    DB-->>UC: rolled back
+                    UC-->>Consumer: error
+                    Consumer->>Kafka: rejoin without committing (event redelivered)
+                end
             end
         end
     end
 ```
 
 Guarantees and trade-offs:
-- **At least once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. Consumers should deduplicate by event ID.
+- **At least once, handled once.** A crash before the relay deletes its row, or before the consumer commits its offset, delivers the event again. The consumer skips any event ID it already recorded. One gap remains: if the welcome is sent but the commit fails, it is sent again. A transaction can't include an external call, so the event ID goes to the notifier as an idempotency key. In this example the notifier only logs the key. A real email provider would use it to drop the repeat.
+- **The transaction stays open during the send.** The ID is kept only if the send succeeds. A second consumer with the same event waits on the ID's lock until the first one finishes. A real notifier needs a short timeout.
+- **The inbox stays small.** The topic keeps events for 7 days, and the consumer deletes older `processed_events` rows hourly. Both use `TOPIC_RETENTION` in [kafka.py](../app/infra/messaging/kafka.py).
 - **Ordering.** One relay publishes in creation order. Several relays can reorder events.
-- **Stuck events.** An event that always fails to publish is retried forever and blocks the ones behind it. In production, park it after a bounded number of attempts for investigation and replay.
-- **Operations.** Monitor the outbox row count and the oldest `created_at`. Without a running relay, rows accumulate.
+- **Stuck events.** An event that always fails to publish blocks the ones behind it. In production, park it after a few attempts.
+- **Operations.** Monitor the outbox row count and the oldest `created_at`.
 
 ### Q: How do I add another event type?
 
 1. Define a payload dataclass in `app/core/dtos/` with `EVENT_TYPE` and `VERSION`, like `UserCreated`.
 2. Enqueue an `Event[YourPayload]` from the use case through its unit of work, and widen the `OutboxWriter` port to accept it.
-3. Handle it in a consumer that checks the type and version, like `HandleUserCreatedUsecase`. Give each independent consumer its own stable `KAFKA_GROUP_ID`.
+3. Handle it in a consumer that checks the type and version and records the event ID, like `HandleUserCreatedUsecase`. Give each independent consumer its own stable `KAFKA_GROUP_ID`.
 
 Every event shares the same envelope:
 

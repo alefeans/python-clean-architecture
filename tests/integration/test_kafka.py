@@ -129,11 +129,36 @@ async def test_consumer_skips_invalid_records(settings, reader):
         finally:
             await producer.stop()
         await wait_for_commit(reader, settings, len(invalid) + 1)
-    logger.info.assert_called_once_with("welcome_notification_sent", user_id="42")
+    logger.info.assert_called_once_with(
+        "welcome_notification_sent", user_id="42", idempotency_key=valid["id"]
+    )
     for offset in range(len(invalid)):
         logger.warning.assert_any_call(
             "invalid_event", topic=settings.KAFKA_USER_TOPIC, partition=0, offset=offset
         )
+
+
+async def test_consumer_sends_one_welcome_per_event(settings, reader):
+    duplicated = json.dumps(event("42")).encode()
+    async with asyncio.timeout(30), running(welcome_consumer, settings) as logger:
+        await wait_for_topic(reader, settings)
+        producer = AIOKafkaProducer(bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS)
+        try:
+            await producer.start()
+            # A redelivery, e.g. the relay crashed after the ack but before deleting the row.
+            for _ in range(2):
+                await producer.send_and_wait(
+                    settings.KAFKA_USER_TOPIC, duplicated, partition=0
+                )
+        finally:
+            await producer.stop()
+        await wait_for_commit(reader, settings, 2)
+    event_id = json.loads(duplicated)["id"]
+    logger.info.assert_any_call(
+        "welcome_notification_sent", user_id="42", idempotency_key=event_id
+    )
+    logger.info.assert_called_with("duplicate_event_skipped", event_id=event_id)
+    assert logger.info.call_count == 2
 
 
 async def test_registration_reaches_consumer_after_broker_outage(
@@ -173,7 +198,9 @@ async def test_registration_reaches_consumer_after_broker_outage(
             await wait_for_commit(reader, settings, 1)
 
     assert attempts == [row.id, row.id]
-    consumer_logger.info.assert_called_once_with("welcome_notification_sent", user_id=user_id)
+    consumer_logger.info.assert_called_once_with(
+        "welcome_notification_sent", user_id=user_id, idempotency_key=str(row.id)
+    )
     partition = TopicPartition(settings.KAFKA_USER_TOPIC, 0)
     reader.assign([partition])
     await reader.seek_to_beginning(partition)
@@ -205,4 +232,6 @@ async def test_consumer_recovers_after_broker_outage(settings, broker, reader):
                 finally:
                     await producer.stop()
                 await wait_for_commit(reader, settings, 1)
-    logger.info.assert_called_once_with("welcome_notification_sent", user_id="42")
+    logger.info.assert_called_once_with(
+        "welcome_notification_sent", user_id="42", idempotency_key=valid["id"]
+    )

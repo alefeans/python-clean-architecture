@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from time import monotonic
 from typing import Any, Final
 
@@ -23,6 +24,7 @@ MAX_RETRY_DELAY_SECONDS: Final = 5
 RETRY_MULTIPLIER: Final = 2
 TOPIC_PARTITIONS: Final = 1
 TOPIC_REPLICATION_FACTOR: Final = 1
+TOPIC_RETENTION: Final = timedelta(days=7)
 
 
 async def ensure_topic(settings: Settings, topic: str) -> None:
@@ -36,6 +38,7 @@ async def ensure_topic(settings: Settings, topic: str) -> None:
             topic,
             num_partitions=TOPIC_PARTITIONS,
             replication_factor=TOPIC_REPLICATION_FACTOR,
+            topic_configs={"retention.ms": str(int(TOPIC_RETENTION.total_seconds() * 1000))},
         )
         response = await admin.create_topics([new_topic])
         [(name, code, *details)] = response.get_item("topic_errors")
@@ -46,7 +49,10 @@ async def ensure_topic(settings: Settings, topic: str) -> None:
 
 
 async def run_with_retry(
-    settings: Settings, topic: str, operation: Callable[[], Awaitable[None]]
+    settings: Settings,
+    topic: str,
+    operation: Callable[[], Awaitable[None]],
+    retry_on: tuple[type[Exception], ...] = (),
 ) -> None:
     delay = INITIAL_RETRY_DELAY_SECONDS
     while True:
@@ -56,7 +62,7 @@ async def run_with_retry(
             started = monotonic()
             await operation()
             return
-        except (KafkaError, OSError) as exc:
+        except (KafkaError, OSError, *retry_on) as exc:
             if started is not None and monotonic() - started >= MAX_RETRY_DELAY_SECONDS:
                 delay = INITIAL_RETRY_DELAY_SECONDS
             logger.warning("kafka_retry", error=type(exc).__name__, delay=delay)
