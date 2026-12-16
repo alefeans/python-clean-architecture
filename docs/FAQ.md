@@ -220,12 +220,12 @@ sequenceDiagram
 ```
 
 Guarantees and trade-offs:
-- **At least once, handled once.** A crash after Kafka acknowledges but before the relay commits the delete, or before the consumer commits its offset, repeats the event. The consumer deduplicates by event ID, so the repeat is skipped. One window remains: if the notification succeeds but the commit of its ID fails, the event is redelivered and the welcome is sent again. A database transaction can't include an external call, so this window can't be closed on our side. The use case passes the event ID to the notifier as an idempotency key, so a real email provider that supports idempotency keys drops the repeat. The logging notifier only logs the key.
-- **The transaction stays open during the send.** The event ID commits only if the notification succeeds, the same way the relay deletes an outbox row only after Kafka acknowledges it. The cost is one database connection held for the length of the call, so a real notifier (an email API) needs a short timeout.
-- **The inbox stays small.** The topic keeps events for 7 days, and the consumer deletes `processed_events` rows older than that once an hour. Kafka can't redeliver an event it no longer has, so those rows are no longer needed. Both use the same `TOPIC_RETENTION` value in [kafka.py](../app/infra/messaging/kafka.py), so they can't drift apart.
+- **At least once, handled once.** A crash before the relay deletes its row, or before the consumer commits its offset, delivers the event again. The consumer skips any event ID it already recorded. One gap remains: if the welcome is sent but the commit fails, it is sent again. A transaction can't include an external call, so the event ID goes to the notifier as an idempotency key. In this example the notifier only logs the key. A real email provider would use it to drop the repeat.
+- **The transaction stays open during the send.** The ID is kept only if the send succeeds. A second consumer with the same event waits on the ID's lock until the first one finishes. A real notifier needs a short timeout.
+- **The inbox stays small.** The topic keeps events for 7 days, and the consumer deletes older `processed_events` rows hourly. Both use `TOPIC_RETENTION` in [kafka.py](../app/infra/messaging/kafka.py).
 - **Ordering.** One relay publishes in creation order. Several relays can reorder events.
-- **Stuck events.** An event that always fails to publish is retried forever and blocks the ones behind it. In production, park it after a bounded number of attempts for investigation and replay.
-- **Operations.** Monitor the outbox row count and the oldest `created_at`. Without a running relay, rows accumulate.
+- **Stuck events.** An event that always fails to publish blocks the ones behind it. In production, park it after a few attempts.
+- **Operations.** Monitor the outbox row count and the oldest `created_at`.
 
 ### Q: How do I add another event type?
 
