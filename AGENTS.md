@@ -40,6 +40,8 @@ can understand, run, and safely adapt to a production service.
 
 - Lead with the outcome. Be concise and precise. Use plain hyphens instead of
   em dashes.
+- Don't write comments that explain business logic. Make the code clear
+  enough through names and structure that it needs none.
 - Prefer maintainable solutions over shortcuts. For one-off tasks, start with
   the simplest direct path.
 - Never add an agent as a commit co-author or hand-edit generated files or changelogs.
