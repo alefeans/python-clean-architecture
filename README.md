@@ -89,23 +89,14 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run (i
 uv sync
 ```
 
-### Type Checking
+### Make targets
 
-```sh
-uv run ty check
-```
+`make help` lists every target. The ones you will use most:
 
-### Linting
-
-```sh
-uv run ruff check .
-```
-
-### Code Formatting
-
-```sh
-uv run ruff format app tests/
-```
+- `make verify`: install dependencies, then lint, type check and run all the tests
+- `make lint`, `make fmt` and `make staticcheck`: lint, format and type check (ty)
+- `make unit-tests`: unit tests only, no services needed
+- `make coverage`: all the tests with a coverage report, failing under 95%
 
 ### Pre-commit Hooks
 
@@ -143,7 +134,7 @@ curl -s localhost:8080/api/v1/users -H 'Content-Type: application/json' \
 docker compose logs outbox-relay welcome-consumer | grep -E "outbox_published|welcome_notification_sent"
 ```
 
-Open [http://localhost:8080/docs](http://localhost:8080/docs) to see the OpenAPI docs, and [http://localhost:16686](http://localhost:16686) for the traces in Jaeger (set `OTEL_EXPORTER_OTLP_ENDPOINT` to export them elsewhere):
+Open [http://localhost:8080/docs](http://localhost:8080/docs) to see the OpenAPI docs, and [http://localhost:16686](http://localhost:16686) for the traces in Jaeger (set `OTEL_EXPORTER_OTLP_ENDPOINT` to export them elsewhere). [http://localhost:6001](http://localhost:6001) opens pgAdmin for the database:
 
 ![](docs/openapi.png)
 
