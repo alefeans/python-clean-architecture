@@ -94,6 +94,17 @@ Use a unit of work when writes need to succeed or fail together.
 writes inside `async with self.uow`. The context manager commits on success
 and rolls back on failure. A single read, like fetching one user, only needs a repository.
 
+### Q: Why does GetUserUsecase use the repository directly while writes use a Unit of Work?
+
+A unit of work exists to make several writes succeed or fail together. A read
+has nothing to commit or roll back, so
+[GetUserUsecase](../app/core/usecases/user/get_user.py) depends only on the
+narrow `UserRepo` port. That port lets the use case read and nothing else.
+The write use cases need the transaction boundary, and
+[CreateUserUsecase](../app/core/usecases/user/create_user.py) also needs the
+outbox in that same transaction. If a read later has to be consistent with a
+write, move it into a unit of work.
+
 ### Q: How does the transactional outbox work?
 
 It solves the **dual write** problem. If registration saved the user and then published to Kafka, a crash or a broker outage between the two would leave a user without its event. Writing both to Postgres in one transaction makes them succeed or fail together. The flow has three independent steps, each in its own process:
@@ -378,32 +389,38 @@ formData.append('password', password);
 
 ### Q: How is error handling structured?
 
-Domain exceptions are caught and transformed to HTTP responses in the API layer:
+Every domain error inherits from `DomainException`, and value validation
+errors share `InvalidValueError`. Use cases raise them and never mention HTTP.
+One exception handler in
+[extensions.py](../app/infra/api/extensions.py) maps each error to its status
+code, so routers need no `try`/`except`:
 
 ```python
 @router.post("", status_code=201)
 async def create(dto: CreateUserRequest, usecase: CreateUserUsecase) -> UserResponse:
-    try:
-        return await usecase.execute(dto)
-    except (InvalidUserError, InvalidEmailError) as e:
-        raise HTTPException(400, detail=str(e))
-    except UserAlreadyExistsError:
-        raise HTTPException(409, detail="User already exists")
+    return await usecase.execute(dto)
 ```
+
+| Domain error | HTTP status |
+|---|---|
+| `InvalidValueError` (invalid email, ID, password or user) | 400 |
+| `AuthenticationFailedError` | 401 |
+| `PermissionDeniedError` | 403 |
+| `UserNotFoundError` | 404 |
+| `UserAlreadyExistsError` | 409 |
 
 ### Q: What's the testing strategy?
 
-- **Unit Tests**: Use `MagicMock` and `AsyncMock` to test use cases and adapters in isolation
+- **Unit Tests**: Test use cases against in-memory fakes of the ports ([tests/unit/fakes.py](../tests/unit/fakes.py)), which check behavior rather than calls
 - **Integration Tests**: Test the full stack against real Postgres and Kafka containers
 - **Coverage**: CI fails below 95%
 
 ```python
-@pytest.fixture
-def mock_user_repo():
-    repo = MagicMock()
-    repo.save = AsyncMock()
-    repo.get_by_email = AsyncMock(return_value=None)
-    return repo
+async def test_create_user_stores_the_hash_not_the_password(use_case, valid_dto, uow):
+    await use_case.execute(valid_dto)
+
+    saved = await uow.user_repo.get_by_email(Email("john@example.com"))
+    assert saved.password == PasswordHash("hashed:validpassword123")
 ```
 
 ### Q: Why use SQLModel with Alembic?
