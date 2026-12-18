@@ -5,6 +5,10 @@ class DomainException(Exception):
     """Base exception for domain errors."""
 
 
+class InvalidValueError(DomainException):
+    """Raised when a value does not satisfy its rules."""
+
+
 class UserNotFoundError(DomainException):
     """Raised when a user is not found."""
 
@@ -21,7 +25,7 @@ class PermissionDeniedError(DomainException):
     """Raised when a user acts on an account that is not their own."""
 
 
-class InvalidUserError(DomainException):
+class InvalidUserError(InvalidValueError):
     """Raised when user data is invalid."""
 
 
