@@ -2,8 +2,10 @@ import re
 from dataclasses import dataclass
 from typing import ClassVar
 
+from app.core.exceptions import InvalidValueError
 
-class InvalidEmailError(Exception):
+
+class InvalidEmailError(InvalidValueError):
     pass
 
 

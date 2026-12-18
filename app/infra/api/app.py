@@ -6,7 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from app.config import DNS_LABEL, Env, Settings
-from app.infra.api.extensions import validation_exception_handler
+from app.core.exceptions import DomainException
+from app.infra.api.extensions import domain_exception_handler, validation_exception_handler
 from app.infra.api.lifespan import lifespan
 from app.infra.api.routers import root, v1
 from app.logger import configure_logging
@@ -44,6 +45,7 @@ def register_routers(app: FastAPI) -> FastAPI:
 
 def register_extensions(app: FastAPI) -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_exception_handler)  # ty: ignore[invalid-argument-type]
+    app.add_exception_handler(DomainException, domain_exception_handler)  # ty: ignore[invalid-argument-type]
     return app
 
 

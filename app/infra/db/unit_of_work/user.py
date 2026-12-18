@@ -11,7 +11,3 @@ class UserUnitOfWork(BaseUnitOfWork):
         super().__init__(session)
         self.user_repo: ports.UserRepo = UserRepo(session)
         self.outbox: OutboxWriter = OutboxRepository(session)
-
-
-def user_uow_factory(session: DBSession) -> UserUnitOfWork:
-    return UserUnitOfWork(session)

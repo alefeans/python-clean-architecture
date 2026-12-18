@@ -6,7 +6,7 @@ from app.core.dtos.user import UserResponse
 from app.core.entities.user import User
 from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
-from app.core.value_objects.password import Password
+from app.core.value_objects.password import PasswordHash
 from app.infra.db import DBSession
 from app.infra.db.models.user import User as DBUser
 
@@ -41,7 +41,7 @@ class UserRepo:
             id=ID.from_string(str(db_user.id)),
             name=db_user.name,
             email=Email(db_user.email),
-            password=Password(db_user.password_hash),
+            password=PasswordHash(db_user.password_hash),
         )
 
     async def save(self, user: User) -> None:
@@ -64,7 +64,7 @@ class UserRepo:
             id=ID.from_string(str(db_user.id)),
             name=db_user.name,
             email=Email(db_user.email),
-            password=Password(db_user.password_hash),
+            password=PasswordHash(db_user.password_hash),
         )
 
     async def delete(self, _id: ID) -> bool:
