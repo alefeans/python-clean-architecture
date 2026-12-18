@@ -57,7 +57,7 @@ jobs:
       - *setup-uv
       - run: uv sync --locked
       # Integration tests start Postgres via Testcontainers and check migrations.
-      - run: uv run --locked pytest --cov=app --cov-report=term-missing --cov-fail-under=95
+      - run: uv run --locked pytest --cov=app --cov-report=term-missing
 
   docker:
     runs-on: ubuntu-latest

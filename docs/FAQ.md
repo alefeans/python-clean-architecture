@@ -45,7 +45,7 @@ class Email:
 ```
 
 Benefits:
-- **Early validation**: Errors caught at construction time, not runtime
+- **Early validation**: Invalid data is rejected when the object is created, not deep inside business logic
 - **Type safety**: Can't pass invalid data where valid data is expected
 - **Self-documenting**: Types communicate valid states
 
@@ -58,17 +58,23 @@ When you have:
 
 ### Q: How do Entities differ from Value Objects?
 
-- **Entities**: Have unique identity (ID), can conceptually change over time
+- **Entities**: Have unique identity (ID). Two users with the same `id` are the same user, even if their name or email differs
 - **Value Objects**: No identity, defined entirely by their values, immutable
 
 ```python
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class User:  # Entity
     id: ID  # Unique identity
     name: str
     email: Email  # Value object
     password: Password  # Value object
+
+    def __post_init__(self):
+        if not self.name or not self.name.strip():
+            raise InvalidUserError("Name cannot be empty")
 ```
+
+`User` is frozen, so it is never changed in place. An update builds a new instance with the same `id`, and `__post_init__` checks the business rule again. The empty-name check is the template's only entity rule.
 
 ### Q: What are Ports and how do they work?
 
@@ -455,10 +461,19 @@ Pydantic Settings provides type-safe configuration with validation:
 class Settings(BaseSettings):
     ENV: Env = Env.DEV  # test, dev or prod
     DB_URL: PostgresDsn  # Required, validated
-    JWT_SECRET_KEY: SecretStr  # must be overridden when ENV=prod
+    JWT_SECRET_KEY: SecretStr = SecretStr(DEFAULT_JWT_SECRET_KEY)  # dev-only default
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @model_validator(mode="after")
+    def check_prod_secrets(self) -> Self:
+        if (
+            self.ENV == Env.PROD
+            and self.JWT_SECRET_KEY.get_secret_value() == DEFAULT_JWT_SECRET_KEY
+        ):
+            raise ValueError("JWT_SECRET_KEY must be set in prod")
+        return self
 ```
 
-This architecture ensures separation of concerns, type safety, and maintainability while keeping business logic pure and testable.
+`JWT_SECRET_KEY` has an unsafe default so local development works without setup. The app refuses to start when `ENV=prod` and the default is still in use.
