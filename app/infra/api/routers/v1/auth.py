@@ -1,8 +1,7 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from app.core.dtos.auth import TokenResponse
 from app.core.dtos.user import UserResponse
-from app.core.usecases.user.authenticate_user import AuthenticationFailedError
 from app.infra.api.dependencies.auth import CurrentUser, Oauth2Form, TokenProvider
 from app.infra.api.dependencies.usecases.user import (
     AuthenticateUser as AuthenticateUserUsecase,
@@ -23,15 +22,8 @@ router = APIRouter()
 async def token(
     usecase: AuthenticateUserUsecase, form_data: Oauth2Form, token_provider: TokenProvider
 ) -> TokenResponse:
-    try:
-        user = await usecase.execute(form_data.username, form_data.password)
-        return token_provider.create_access_token({"sub": f"user_id:{user.id}"})
-    except AuthenticationFailedError:
-        raise HTTPException(
-            status_code=401,
-            detail="Incorrect username or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    user = await usecase.execute(form_data.username, form_data.password)
+    return token_provider.create_access_token({"sub": f"user_id:{user.id}"})
 
 
 @router.get(

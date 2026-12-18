@@ -1,6 +1,6 @@
 from .email import Email, InvalidEmailError
 from .id import ID, InvalidIDError
-from .password import InvalidPasswordError, Password
+from .password import InvalidPasswordError, PasswordHash, PlainPassword
 
 __all__ = [
     "ID",
@@ -8,5 +8,6 @@ __all__ = [
     "InvalidEmailError",
     "InvalidIDError",
     "InvalidPasswordError",
-    "Password",
+    "PasswordHash",
+    "PlainPassword",
 ]
