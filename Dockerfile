@@ -26,6 +26,11 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
+# Install Debian security fixes released after the base image was built
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes \
+    && rm -rf /var/lib/apt/lists/*
+
 # Create a non-root user with a fixed UID so Kubernetes can enforce runAsNonRoot
 RUN groupadd -r -g 10001 appuser && useradd -r -u 10001 -g appuser appuser
 
