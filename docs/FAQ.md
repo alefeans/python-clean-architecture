@@ -258,6 +258,14 @@ The API does not depend on Kafka, so Kafka is not part of its readiness. The rel
 
 The workers have no probes. They retry PostgreSQL and Kafka failures themselves, and Kubernetes restarts them if they exit. Run one relay replica to publish events in order, and at most one consumer replica per topic partition.
 
+### Q: How does the production image get security fixes?
+
+CI scans the locked dependencies and the production image with [Grype](https://github.com/anchore/grype), and fails on High or Critical vulnerabilities that have a fix.
+
+The `python` base image picks up Debian security fixes only when it is rebuilt, which can happen days after Debian publishes them. The production stage runs `apt-get upgrade`, so every build includes the fixes Debian has published so far.
+
+The trade-off is reproducibility: two builds of the same commit can contain different Debian package versions. Rebuild and redeploy to pick up new fixes. If you need identical rebuilds instead, pin the base image by digest, remove the upgrade, and update the digest when the base image is rebuilt.
+
 ### Q: How is CORS configured?
 
 `CORS_ALLOW_ORIGINS` takes a JSON array of origins. Unset or `[]` disables CORS.
