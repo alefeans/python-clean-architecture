@@ -67,7 +67,7 @@ async def get(
 async def delete(user_id: UUID, current_user: CurrentUser, usecase: DeleteUserUsecase) -> None:
     deleted = await usecase.execute(str(user_id), current_user.id)
     if not deleted:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="Not found")
 
 
 @router.patch(
