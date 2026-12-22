@@ -55,5 +55,4 @@ async def domain_exception_handler(_: Request, exc: DomainException) -> JSONResp
             return JSONResponse(
                 {"detail": detail or str(exc)}, status_code=status_code, headers=headers
             )
-    # Unmapped errors propagate so the server logs the traceback and answers 500.
     raise exc
