@@ -29,6 +29,16 @@ app/
 └── main.py                  # ASGI entrypoint (`fastapi dev` / `fastapi run`)
 ```
 
+### Q: What may `app/core` import?
+
+Only the standard library and other `app/core` modules. Frameworks, drivers and
+`app/infra` stay outside, so the core runs and tests without any of them.
+[test_framework_independence.py](../tests/unit/core/test_framework_independence.py)
+enforces this on every core file, relative imports included. A pure-Python
+package you vet as part of the domain, such as a money library, needs an
+exception in that test's `is_allowed`. Anything that does I/O belongs behind a
+port in `app/core/ports`, implemented in `app/infra`.
+
 ### Q: What are Value Objects and why use them?
 
 Value objects are immutable, self-validating domain primitives that make invalid states unrepresentable:

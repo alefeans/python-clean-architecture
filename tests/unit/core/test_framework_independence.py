@@ -1,20 +1,29 @@
 import ast
 import sys
+from importlib.util import resolve_name
 from pathlib import Path
 
 import pytest
 
 CORE = Path(__file__).parents[3] / "app" / "core"
+ROOT = CORE.parents[1]
+
+
+def package_of(path: Path) -> str:
+    parts = path.relative_to(ROOT).with_suffix("").parts
+    return ".".join(parts if path.name == "__init__.py" else parts[:-1]).removesuffix(
+        ".__init__"
+    )
 
 
 def imported_modules(path: Path) -> set[str]:
-    """Absolute imports only: relative imports stay inside app.core."""
+    package = package_of(path)
     modules = set()
     for node in ast.walk(ast.parse(path.read_text())):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            modules.add(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            modules.add(resolve_name("." * node.level + (node.module or ""), package))
     return modules
 
 

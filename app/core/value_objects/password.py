@@ -24,7 +24,7 @@ class PlainPassword:
 
 @dataclass(frozen=True)
 class PasswordHash:
-    """A hashed password. Only a Hasher should create one, so an empty value is rejected."""
+    """A hash from a Hasher or from storage. Length depends on the algorithm, so only an empty value is rejected."""
 
     value: str
 
