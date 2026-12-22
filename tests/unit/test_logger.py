@@ -18,6 +18,10 @@ from tests.unit.fakes import InMemoryUserUnitOfWork
 def json_log():
     root = logging.getLogger()
     handlers, level = root.handlers, root.level
+    # The migration tests run alembic's fileConfig, which disables every logger that already exists.
+    for existing in logging.root.manager.loggerDict.values():
+        if isinstance(existing, logging.Logger):
+            existing.disabled = False
     stream = io.StringIO()
     configure_logging("INFO", json_logs=True, handler=logging.StreamHandler(stream))
     yield stream
