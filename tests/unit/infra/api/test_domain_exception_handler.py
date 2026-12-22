@@ -7,6 +7,7 @@ from app.core.exceptions import (
     DomainException,
     EventAlreadyProcessedError,
     InvalidUserError,
+    NotFoundError,
     PermissionDeniedError,
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -40,8 +41,8 @@ def client_raising(error: Exception) -> AsyncClient:
             "Incorrect username or password",
         ),
         (PermissionDeniedError("private"), 403, "Not allowed to access this user"),
-        (UserNotFoundError("private"), 404, "User not found"),
-        (UserAlreadyExistsError("private"), 409, "User already exists"),
+        (UserNotFoundError("private"), 404, "Not found"),
+        (UserAlreadyExistsError("private"), 409, "Already exists"),
     ],
 )
 async def test_domain_errors_map_to_one_http_response(error, status, detail):
@@ -67,3 +68,13 @@ async def test_unmapped_domain_error_propagates_so_the_server_logs_it():
 def test_every_domain_error_shares_the_base_class():
     for error in (InvalidEmailError, InvalidIDError, InvalidPasswordError, InvalidUserError):
         assert issubclass(error, DomainException)
+
+
+async def test_a_new_error_under_a_base_needs_no_mapping():
+    class OrderNotFoundError(NotFoundError):
+        pass
+
+    async with client_raising(OrderNotFoundError("private")) as client:
+        response = await client.get("/")
+
+    assert (response.status_code, response.json()) == (404, {"detail": "Not found"})

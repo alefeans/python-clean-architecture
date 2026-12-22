@@ -417,7 +417,10 @@ formData.append('password', password);
 ### Q: How is error handling structured?
 
 Every domain error inherits from `DomainException`, and value validation
-errors share `InvalidValueError`. Use cases raise them and never mention HTTP.
+errors share `InvalidValueError`. Missing resources derive from
+`NotFoundError` and state conflicts from `ConflictError`, so a new
+`OrderNotFoundError` needs no new mapping. The bases are named for the domain
+idea, not the status code. Use cases raise them and never mention HTTP.
 One exception handler in
 [extensions.py](../app/infra/api/extensions.py) maps each error to its status
 code, so routers need no `try`/`except`:
@@ -433,8 +436,8 @@ async def create(dto: CreateUserRequest, usecase: CreateUserUsecase) -> UserResp
 | `InvalidValueError` (invalid email, ID, password or user) | 400 |
 | `AuthenticationFailedError` | 401 |
 | `PermissionDeniedError` | 403 |
-| `UserNotFoundError` | 404 |
-| `UserAlreadyExistsError` | 409 |
+| `NotFoundError` (`UserNotFoundError`) | 404 |
+| `ConflictError` (`UserAlreadyExistsError`) | 409 |
 
 ### Q: What's the testing strategy?
 

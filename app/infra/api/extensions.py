@@ -4,11 +4,11 @@ from fastapi.responses import JSONResponse
 
 from app.core.exceptions import (
     AuthenticationFailedError,
+    ConflictError,
     DomainException,
     InvalidValueError,
+    NotFoundError,
     PermissionDeniedError,
-    UserAlreadyExistsError,
-    UserNotFoundError,
 )
 
 
@@ -41,8 +41,8 @@ DOMAIN_ERROR_RESPONSES: dict[type[DomainException], tuple[int, str | None]] = {
     InvalidValueError: (400, None),
     AuthenticationFailedError: (401, "Incorrect username or password"),
     PermissionDeniedError: (403, "Not allowed to access this user"),
-    UserNotFoundError: (404, "User not found"),
-    UserAlreadyExistsError: (409, "User already exists"),
+    NotFoundError: (404, "Not found"),
+    ConflictError: (409, "Already exists"),
 }
 
 

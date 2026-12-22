@@ -9,11 +9,19 @@ class InvalidValueError(DomainException):
     """Raised when a value does not satisfy its rules."""
 
 
-class UserNotFoundError(DomainException):
+class NotFoundError(DomainException):
+    """Raised when a requested resource does not exist."""
+
+
+class ConflictError(DomainException):
+    """Raised when an operation conflicts with existing state."""
+
+
+class UserNotFoundError(NotFoundError):
     """Raised when a user is not found."""
 
 
-class UserAlreadyExistsError(DomainException):
+class UserAlreadyExistsError(ConflictError):
     """Raised when attempting to create a user that already exists."""
 
 
