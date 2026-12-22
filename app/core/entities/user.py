@@ -20,7 +20,6 @@ class User:
 
     @staticmethod
     def ensure_owned_by(user_id: ID, actor_id: ID) -> None:
-        """Static so callers can refuse before a lookup, which keeps a 403 from revealing whether an ID exists."""
         if user_id != actor_id:
             raise PermissionDeniedError("Users can only access their own account")
 
