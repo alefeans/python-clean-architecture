@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -12,10 +11,6 @@ class ProcessedEvents(Protocol):
         Raises:
             EventAlreadyProcessedError: If the event was already recorded.
         """
-        ...
-
-    async def remove_older_than(self, cutoff: datetime) -> int:
-        """Remove events processed before `cutoff`. Return how many were removed."""
         ...
 
 

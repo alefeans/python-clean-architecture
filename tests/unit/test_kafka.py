@@ -11,9 +11,8 @@ from aiokafka.errors import KafkaConnectionError
 from app.config import Settings
 from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
-from app.core.exceptions import PublicationError
 from app.infra.messaging import kafka
-from app.infra.messaging.kafka import KafkaPublisher
+from app.infra.messaging.kafka import KafkaPublisher, PublicationError
 from app.infra.workers import welcome_consumer
 
 TOPIC = "user-events"
@@ -171,13 +170,11 @@ def test_consumer_propagates_output_failure():
 
 
 async def test_pruning_survives_database_errors():
-    failing = MagicMock()
-    failing.return_value.execute = AsyncMock(side_effect=OSError)
+    failing = AsyncMock(side_effect=OSError)
     with (
-        patch.object(welcome_consumer, "InboxUnitOfWork"),
-        patch.object(welcome_consumer, "PruneProcessedEventsUsecase", failing),
+        patch.object(welcome_consumer, "prune_processed_events", failing),
         patch.object(asyncio, "sleep", AsyncMock(side_effect=[None, asyncio.CancelledError])),
         pytest.raises(asyncio.CancelledError),
     ):
         await welcome_consumer.prune_periodically(MagicMock())
-    assert failing.return_value.execute.await_count == 2
+    assert failing.await_count == 2

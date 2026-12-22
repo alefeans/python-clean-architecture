@@ -14,10 +14,10 @@ app/
 │   ├── ports/               # Domain interfaces (Dependency Inversion)
 │   ├── exceptions.py        # Centralized domain exceptions
 │   ├── dtos/                # Data Transfer Objects and event payloads
-│   └── usecases/            # Application business logic
+│   └── usecases/            # Business use cases, grouped by domain entity (user/)
 ├── infra/                   # Infrastructure Layer - External Concerns
 │   ├── api/                 # FastAPI web framework (HTTP entrypoint)
-│   ├── workers/             # Background entrypoints (outbox relay, welcome consumer)
+│   ├── workers/             # Background entrypoints (outbox relay, welcome consumer, inbox pruning)
 │   ├── db/                  # Database (models, repositories, unit of work, migrations)
 │   ├── messaging/           # Kafka publisher and topic setup
 │   ├── notifications/       # Notification adapters
@@ -172,18 +172,18 @@ sequenceDiagram
 
 #### 2. Relay
 
-The [outbox relay](../app/infra/workers/outbox_relay.py) runs [DispatchOutboxEventUsecase](../app/core/usecases/outbox/dispatch_outbox_event.py) in a loop. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send.
+The [outbox relay](../app/infra/workers/outbox_relay.py) calls `dispatch_next` in a loop. It is an infrastructure worker, not a use case, because it enforces no business rule. The [repository](../app/infra/db/repositories/outbox.py) locks the oldest row with `FOR UPDATE SKIP LOCKED`, so several relays can run without sending the same row. The row is deleted only after Kafka acknowledges the send.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Relay as outbox relay
-    participant UC as DispatchOutboxEventUsecase
+    participant UC as dispatch_next
     participant DB as Postgres
     participant Kafka
 
     loop every poll
-        Relay->>UC: execute()
+        Relay->>UC: dispatch_next(uow, publisher)
         UC->>DB: SELECT oldest row FOR UPDATE SKIP LOCKED
         DB-->>UC: locked row or nothing
         alt no pending row
@@ -207,14 +207,14 @@ sequenceDiagram
 
 #### 3. Consume
 
-The [welcome consumer](../app/infra/workers/welcome_consumer.py) passes each decoded record to [HandleUserCreatedUsecase](../app/core/usecases/user/handle_user_created.py). Kafka can deliver a record more than once, so in one transaction the use case records the event ID in `processed_events`, then sends the welcome. A redelivered event finds its ID already recorded and is skipped. If the send fails, the transaction rolls back and the offset isn't committed, so Kafka redelivers the event and it is retried.
+The [welcome consumer](../app/infra/workers/welcome_consumer.py) passes each decoded record to [WelcomeNewUserUsecase](../app/core/usecases/user/welcome_new_user.py). Kafka can deliver a record more than once, so in one transaction the use case records the event ID in `processed_events`, then sends the welcome. A redelivered event finds its ID already recorded and is skipped. If the send fails, the transaction rolls back and the offset isn't committed, so Kafka redelivers the event and it is retried.
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant Kafka
     participant Consumer as welcome consumer
-    participant UC as HandleUserCreatedUsecase
+    participant UC as WelcomeNewUserUsecase
     participant DB as Postgres
     participant Notifier as WelcomeNotifier
 
@@ -260,16 +260,20 @@ sequenceDiagram
 Guarantees and trade-offs:
 - **At least once, handled once.** A crash before the relay deletes its row, or before the consumer commits its offset, delivers the event again. The consumer skips any event ID it already recorded. One gap remains: if the welcome is sent but the commit fails, it is sent again. A transaction can't include an external call, so the event ID goes to the notifier as an idempotency key. In this example the notifier only logs the key. A real email provider would use it to drop the repeat.
 - **The transaction stays open during the send.** The ID is kept only if the send succeeds. A second consumer with the same event waits on the ID's lock until the first one finishes. A real notifier needs a short timeout.
-- **The inbox stays small.** The topic keeps events for 7 days, and the consumer deletes older `processed_events` rows hourly. Both use `TOPIC_RETENTION` in [kafka.py](../app/infra/messaging/kafka.py).
+- **The inbox stays small.** The topic keeps events for 7 days, and the consumer process deletes older `processed_events` rows hourly with `prune_processed_events` in the [welcome consumer](../app/infra/workers/welcome_consumer.py). Both use `TOPIC_RETENTION` in [kafka.py](../app/infra/messaging/kafka.py).
 - **Ordering.** One relay publishes in creation order. Several relays can reorder events.
 - **Stuck events.** An event that always fails to publish blocks the ones behind it. In production, park it after a few attempts.
 - **Operations.** Monitor the outbox row count and the oldest `created_at`.
 
+### Q: Why are the outbox relay and inbox pruning not use cases?
+
+A use case enforces a business rule about a domain entity. The relay claims a row, publishes it and deletes it. Pruning deletes rows older than a Kafka retention setting. Neither enforces a rule about a user, so they live in the infra workers ([`dispatch_next`](../app/infra/workers/outbox_relay.py) and [`prune_processed_events`](../app/infra/workers/welcome_consumer.py)) and `app/core/usecases` holds only business use cases. The core keeps just the `OutboxWriter` port that `CreateUserUsecase` needs. A change-data-capture tool such as Debezium can replace the relay without touching the core.
+
 ### Q: How do I add another event type?
 
 1. Define a payload dataclass in `app/core/dtos/` with `EVENT_TYPE` and `VERSION`, like `UserCreated`.
-2. Enqueue an `Event[YourPayload]` from the use case through its unit of work, and widen the `OutboxWriter` port to accept it.
-3. Handle it in a consumer that checks the type and version and records the event ID, like `HandleUserCreatedUsecase`. Give each independent consumer its own stable `KAFKA_GROUP_ID`.
+2. Enqueue an `Event[YourPayload]` from the use case through its unit of work, and widen the `OutboxWriter` port to accept it. The relay needs no change: `dispatch_next` publishes whatever the outbox holds.
+3. Handle it in a consumer that checks the type and version and records the event ID, like `WelcomeNewUserUsecase`. Give each independent consumer its own stable `KAFKA_GROUP_ID`.
 
 Every event shares the same envelope:
 
@@ -482,7 +486,7 @@ def get_create_user_usecase(uow: UnitOfWork, hasher: Hasher) -> CreateUserUsecas
 CreateUser = Annotated[CreateUserUsecase, Depends(get_create_user_usecase)]
 ```
 
-Workers have no `Depends`, so they build their use cases directly, as in the [welcome consumer](../app/infra/workers/welcome_consumer.py).
+Workers have no `Depends`, so they build their use cases directly, as in the [welcome consumer](../app/infra/workers/welcome_consumer.py). The relay and the pruning job are not use cases, so the workers call their functions directly.
 
 ### Q: What are pre-commit hooks?
 

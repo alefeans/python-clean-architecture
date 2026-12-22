@@ -24,17 +24,17 @@
 <text x="136" y="438" font-size="11" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.2">PORTS</text>
 <text x="136" y="459" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">UserUnitOfWork · Hasher</text>
 <rect x="480" y="324" width="330" height="148" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5"/>
-<text x="496" y="350" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Use case</text>
-<text x="496" y="374" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">DispatchOutboxEvent</text>
+<text x="496" y="350" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Event contract</text>
+<text x="496" y="374" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">Event · UserCreated</text>
 <line x1="480" y1="416" x2="810" y2="416" stroke="#059669" stroke-dasharray="5 4" stroke-opacity=".7"/>
 <text x="496" y="438" font-size="11" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.2">PORTS</text>
-<text x="496" y="459" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">OutboxUnitOfWork · EventPublisher</text>
+<text x="496" y="459" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">OutboxWriter</text>
 <rect x="840" y="324" width="330" height="148" rx="10" fill="#fff" stroke="#059669" stroke-opacity="1" stroke-width="1.5"/>
 <text x="856" y="350" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Use case</text>
-<text x="856" y="374" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">HandleUserCreated</text>
+<text x="856" y="374" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">WelcomeNewUser</text>
 <line x1="840" y1="416" x2="1170" y2="416" stroke="#059669" stroke-dasharray="5 4" stroke-opacity=".7"/>
 <text x="856" y="438" font-size="11" font-weight="700" text-anchor="start" fill="#059669" letter-spacing="1.2">PORTS</text>
-<text x="856" y="459" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">WelcomeNotifier</text>
+<text x="856" y="459" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#0f172a">InboxUnitOfWork · WelcomeNotifier</text>
 <rect x="1220" y="296" width="200" height="176" rx="10" fill="#fffbeb" stroke="#b45309" stroke-opacity="1" stroke-width="1.5"/>
 <text x="1236" y="322" font-size="16" font-weight="700" text-anchor="start" fill="#0f172a">Domain</text>
 <text x="1236" y="348" font-size="13" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, monospace" text-anchor="start" fill="#475569">User</text>

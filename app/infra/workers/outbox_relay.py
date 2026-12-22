@@ -7,16 +7,29 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import Settings, get_settings
-from app.core.exceptions import PublicationError
-from app.core.usecases.outbox import DispatchOutboxEventUsecase
+from app.core.dtos.event import Event
 from app.infra.db import SessionMaker, create_sessionmaker
 from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork
-from app.infra.messaging.kafka import KafkaPublisher
+from app.infra.messaging.kafka import KafkaPublisher, PublicationError
 from app.logger import configure_logging, setup_logger
 
 logger = setup_logger(__name__)
 POLL_SECONDS: Final = 1
 RETRY_SECONDS: Final = 5
+
+
+async def dispatch_next(
+    uow: OutboxUnitOfWork, publisher: KafkaPublisher
+) -> Event[dict[str, object]] | None:
+    """Return the published event after commit, or None when the outbox is empty."""
+    async with uow:
+        event = await uow.outbox.claim_next()
+        if event is None:
+            return None
+
+        await publisher.publish(event)
+        await uow.outbox.remove(event.id)
+    return event
 
 
 async def relay(settings: Settings, sessions: SessionMaker) -> None:
@@ -26,8 +39,7 @@ async def relay(settings: Settings, sessions: SessionMaker) -> None:
         await publisher.ready.wait()
         while True:
             try:
-                uow = OutboxUnitOfWork(sessions())
-                event = await DispatchOutboxEventUsecase(uow, publisher).execute()
+                event = await dispatch_next(OutboxUnitOfWork(sessions()), publisher)
                 if event is None:
                     await asyncio.sleep(POLL_SECONDS)
                 else:

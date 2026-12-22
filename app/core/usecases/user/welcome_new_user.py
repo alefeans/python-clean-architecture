@@ -8,25 +8,25 @@ from app.core.ports.inbox import InboxUnitOfWork
 from app.core.ports.notification import WelcomeNotifier
 
 
-class HandleResult(StrEnum):
+class WelcomeResult(StrEnum):
     SENT = "sent"
     DUPLICATE = "duplicate"
     UNSUPPORTED = "unsupported"
 
 
 @dataclass(frozen=True)
-class HandleUserCreatedUsecase:
+class WelcomeNewUserUsecase:
     uow: InboxUnitOfWork
     notifier: WelcomeNotifier
 
-    async def execute(self, event: Event[UserCreated]) -> HandleResult:
+    async def execute(self, event: Event[UserCreated]) -> WelcomeResult:
         """Welcome each new user once per event ID. Let notification failures propagate."""
         if event.event_type != UserCreated.EVENT_TYPE or event.version != UserCreated.VERSION:
-            return HandleResult.UNSUPPORTED
+            return WelcomeResult.UNSUPPORTED
         async with self.uow:
             try:
                 await self.uow.processed.add(event.id)
             except EventAlreadyProcessedError:
-                return HandleResult.DUPLICATE
+                return WelcomeResult.DUPLICATE
             await self.notifier.send(event.payload.user_id, idempotency_key=event.id)
-        return HandleResult.SENT
+        return WelcomeResult.SENT
