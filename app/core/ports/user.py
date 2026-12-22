@@ -10,18 +10,56 @@ from app.core.value_objects.id import ID
 class UserRepo(Protocol):
     """Protocol for user repository operations."""
 
-    async def save(self, user: User) -> None: ...
+    async def save(self, user: User) -> None:
+        """Save a new user.
 
-    async def get_by_id(self, _id: ID) -> User | None: ...
+        Args:
+            user: User entity to save
+        """
+        ...
 
-    async def get_by_email(self, email: Email) -> User | None: ...
+    async def get_by_id(self, _id: ID) -> User | None:
+        """Get a user by ID.
+
+        Args:
+            _id: User ID
+
+        Returns:
+            User if found, None otherwise
+        """
+        ...
+
+    async def get_by_email(self, email: Email) -> User | None:
+        """Get a user by email.
+
+        Args:
+            email: User email
+
+        Returns:
+            User if found, None otherwise
+        """
+        ...
 
     async def delete(self, _id: ID) -> bool:
-        """Return False when no user has this ID."""
+        """Delete a user by ID.
+
+        Args:
+            _id: User ID
+
+        Returns:
+            True if deleted, False if not found
+        """
         ...
 
     async def update(self, user: User) -> User | None:
-        """Return None when no user has this ID."""
+        """Update an existing user.
+
+        Args:
+            user: User entity with updated data
+
+        Returns:
+            Updated user if successful, None if not found
+        """
         ...
 
 

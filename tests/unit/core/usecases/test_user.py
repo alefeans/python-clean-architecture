@@ -17,6 +17,7 @@ from app.core.usecases.user import (
 )
 from app.core.value_objects.email import Email, InvalidEmailError
 from app.core.value_objects.id import ID, InvalidIDError
+from app.core.value_objects.password import PasswordHash
 from tests.unit.fakes import FakeHasher, InMemoryUserRepo, InMemoryUserUnitOfWork
 
 
@@ -31,7 +32,7 @@ def user(hasher):
         id=ID.generate(),
         name="Test",
         email=Email("test@test.com"),
-        password=hasher.hash("password"),
+        password=PasswordHash(hasher.hash("password")),
     )
 
 

@@ -9,7 +9,7 @@ from app.core.ports.crypto import Hasher
 from app.core.ports.user import UserUnitOfWork
 from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
-from app.core.value_objects.password import PlainPassword
+from app.core.value_objects.password import PasswordHash, PlainPassword
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class CreateUserUsecase:
                 id=ID.generate(),
                 name=dto.name,
                 email=email,
-                password=self.hasher.hash(password.value),
+                password=PasswordHash(self.hasher.hash(password.value)),
             )
 
             await self.uow.user_repo.save(user)

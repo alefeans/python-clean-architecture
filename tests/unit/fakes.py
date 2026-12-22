@@ -9,14 +9,13 @@ from app.core.ports.outbox import OutboxWriter
 from app.core.ports.user import UserRepo
 from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
-from app.core.value_objects.password import PasswordHash
 
 
 class FakeHasher:
-    def hash(self, value: str) -> PasswordHash:
-        return PasswordHash(f"hashed:{value}")
+    def hash(self, value: str) -> str:
+        return f"hashed:{value}"
 
-    def verify(self, value: str, hashed: PasswordHash) -> bool:
+    def verify(self, value: str, hashed: str) -> bool:
         return hashed == self.hash(value)
 
 

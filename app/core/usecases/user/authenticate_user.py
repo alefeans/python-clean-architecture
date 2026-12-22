@@ -34,7 +34,7 @@ class AuthenticateUserUsecase:
             raise AuthenticationFailedError("Invalid credentials")
 
         user = await self.user_repo.get_by_email(email)
-        if not user or not self.hasher.verify(password_str, user.password):
+        if not user or not self.hasher.verify(password_str, user.password.value):
             raise AuthenticationFailedError("Invalid credentials")
 
         logger.info("user_authenticated", extra={"email": email_str})

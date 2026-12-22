@@ -54,18 +54,18 @@ async def test_create_user_stores_the_hash_not_the_password(use_case, valid_dto,
     assert saved.password == PasswordHash("hashed:validpassword123")
 
 
-async def test_create_user_accepts_a_hash_shorter_than_the_password_minimum(uow, valid_dto):
-    class ShortHasher:
-        def hash(self, value: str) -> PasswordHash:
-            return PasswordHash("h")
+async def test_create_user_rejects_an_empty_hash_from_the_hasher(uow, valid_dto):
+    class EmptyHasher:
+        def hash(self, value: str) -> str:
+            return ""
 
-        def verify(self, value: str, hashed: PasswordHash) -> bool:
+        def verify(self, value: str, hashed: str) -> bool:
             return True
 
-    await CreateUserUsecase(uow=uow, hasher=ShortHasher()).execute(valid_dto)
+    with pytest.raises(InvalidPasswordError, match="Password hash cannot be empty"):
+        await CreateUserUsecase(uow=uow, hasher=EmptyHasher()).execute(valid_dto)
 
-    saved = await uow.user_repo.get_by_email(Email("john@example.com"))
-    assert saved.password == PasswordHash("h")
+    assert uow.user_repo.users == {}
 
 
 async def test_create_user_invalid_email(use_case, uow):
@@ -80,10 +80,10 @@ async def test_create_user_invalid_email(use_case, uow):
 
 
 class ExplodingHasher:
-    def hash(self, value: str) -> PasswordHash:
+    def hash(self, value: str) -> str:
         raise AssertionError("an invalid password must be rejected before hashing")
 
-    def verify(self, value: str, hashed: PasswordHash) -> bool:
+    def verify(self, value: str, hashed: str) -> bool:
         raise AssertionError("not used")
 
 
