@@ -56,10 +56,10 @@ async def test_create_user_stores_the_hash_not_the_password(use_case, valid_dto,
 
 async def test_create_user_accepts_a_hash_shorter_than_the_password_minimum(uow, valid_dto):
     class ShortHasher:
-        def hash(self, value: str) -> str:
-            return "h"
+        def hash(self, value: str) -> PasswordHash:
+            return PasswordHash("h")
 
-        def verify(self, value: str, hashed: str) -> bool:
+        def verify(self, value: str, hashed: PasswordHash) -> bool:
             return True
 
     await CreateUserUsecase(uow=uow, hasher=ShortHasher()).execute(valid_dto)
@@ -80,10 +80,10 @@ async def test_create_user_invalid_email(use_case, uow):
 
 
 class ExplodingHasher:
-    def hash(self, value: str) -> str:
+    def hash(self, value: str) -> PasswordHash:
         raise AssertionError("an invalid password must be rejected before hashing")
 
-    def verify(self, value: str, hashed: str) -> bool:
+    def verify(self, value: str, hashed: PasswordHash) -> bool:
         raise AssertionError("not used")
 
 

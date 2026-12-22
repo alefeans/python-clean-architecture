@@ -1,12 +1,14 @@
-from pwdlib import PasswordHash
+from pwdlib import PasswordHash as PwdlibPasswordHash
+
+from app.core.value_objects.password import PasswordHash
 
 
 class Hasher:
     def __init__(self) -> None:
-        self.context = PasswordHash.recommended()
+        self.context = PwdlibPasswordHash.recommended()
 
-    def hash(self, value: str) -> str:
-        return self.context.hash(value)
+    def hash(self, value: str) -> PasswordHash:
+        return PasswordHash(self.context.hash(value))
 
-    def verify(self, value: str, hashed: str) -> bool:
-        return self.context.verify(value, hashed)
+    def verify(self, value: str, hashed: PasswordHash) -> bool:
+        return self.context.verify(value, hashed.value)

@@ -23,5 +23,10 @@ def test_password_hash_is_not_length_validated():
     assert PasswordHash("x").value == "x"
 
 
+def test_password_hash_rejects_an_empty_value():
+    with pytest.raises(InvalidPasswordError, match="Password hash cannot be empty"):
+        PasswordHash("")
+
+
 def test_password_error_is_a_domain_exception():
     assert issubclass(InvalidPasswordError, DomainException)

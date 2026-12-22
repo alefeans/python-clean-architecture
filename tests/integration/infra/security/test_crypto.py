@@ -4,7 +4,7 @@ from app.infra.security.crypto import Hasher
 def test_if_hashes_value():
     hasher = Hasher()
     value = "testing"
-    assert value != hasher.hash(value)
+    assert value != hasher.hash(value).value
 
 
 def test_if_returns_true_when_checking_hashed_value():

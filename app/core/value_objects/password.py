@@ -24,6 +24,10 @@ class PlainPassword:
 
 @dataclass(frozen=True)
 class PasswordHash:
-    """A hashed password. Its length depends on the hashing algorithm, so it is not validated."""
+    """A hashed password. Only a Hasher should create one, so an empty value is rejected."""
 
     value: str
+
+    def __post_init__(self):
+        if not self.value:
+            raise InvalidPasswordError("Password hash cannot be empty")
