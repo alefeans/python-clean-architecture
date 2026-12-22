@@ -59,17 +59,17 @@ async def test_if_raises_when_getting_nonexisting_user():
         await GetUserUsecase(user_repo=InMemoryUserRepo()).execute(user_id, user_id)
 
 
-async def test_if_returns_false_when_deleting_nonexisting_user():
+async def test_if_rejects_deleting_nonexisting_user():
     uow = InMemoryUserUnitOfWork()
     user_id = str(uuid4())
 
-    assert await DeleteUserUsecase(uow=uow).execute(user_id, user_id) is False
+    with pytest.raises(UserNotFoundError):
+        await DeleteUserUsecase(uow=uow).execute(user_id, user_id)
 
 
 async def test_if_deletes_existing_user_and_commits(uow, repo, user):
-    result = await DeleteUserUsecase(uow=uow).execute(str(user.id), str(user.id))
+    await DeleteUserUsecase(uow=uow).execute(str(user.id), str(user.id))
 
-    assert result is True
     assert await uow.user_repo.get_by_id(user.id) is None
     assert uow.commits == 1
 

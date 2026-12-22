@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from app.core.dtos.user import CreateUserRequest, UpdateUser, UserResponse
 from app.infra.api.dependencies.auth import CurrentUser
@@ -65,9 +65,7 @@ async def get(
     },
 )
 async def delete(user_id: UUID, current_user: CurrentUser, usecase: DeleteUserUsecase) -> None:
-    deleted = await usecase.execute(str(user_id), current_user.id)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Not found")
+    await usecase.execute(str(user_id), current_user.id)
 
 
 @router.patch(
