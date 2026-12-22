@@ -2,8 +2,10 @@ from dataclasses import dataclass
 from typing import Self
 from uuid import UUID, uuid4
 
+from app.core.exceptions import InvalidValueError
 
-class InvalidIDError(Exception):
+
+class InvalidIDError(InvalidValueError):
     pass
 
 

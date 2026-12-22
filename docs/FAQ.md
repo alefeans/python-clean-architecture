@@ -9,7 +9,7 @@
 ```
 app/
 ├── core/                    # Domain Layer - Business Logic
-│   ├── value_objects/       # Immutable domain primitives (Email, Password, ID)
+│   ├── value_objects/       # Immutable domain primitives (Email, PlainPassword, PasswordHash, ID)
 │   ├── entities/            # Domain entities with business rules
 │   ├── ports/               # Domain interfaces (Dependency Inversion)
 │   ├── exceptions.py        # Centralized domain exceptions
@@ -28,6 +28,16 @@ app/
 ├── telemetry.py             # OpenTelemetry tracing
 └── main.py                  # ASGI entrypoint (`fastapi dev` / `fastapi run`)
 ```
+
+### Q: What may `app/core` import?
+
+Only the standard library and other `app/core` modules. Frameworks, drivers and
+`app/infra` stay outside, so the core runs and tests without any of them.
+[test_framework_independence.py](../tests/unit/core/test_framework_independence.py)
+enforces this on every core file, relative imports included. A pure-Python
+package you vet as part of the domain, such as a money library, needs an
+exception in that test's `is_allowed`. Anything that does I/O belongs behind a
+port in `app/core/ports`, implemented in `app/infra`.
 
 ### Q: What are Value Objects and why use them?
 
@@ -67,14 +77,25 @@ class User:  # Entity
     id: ID  # Unique identity
     name: str
     email: Email  # Value object
-    password: Password  # Value object
+    password: PasswordHash  # Value object
 
     def __post_init__(self):
         if not self.name or not self.name.strip():
             raise InvalidUserError("Name cannot be empty")
+
+    @staticmethod
+    def ensure_owned_by(user_id: ID, actor_id: ID) -> None:
+        if user_id != actor_id:
+            raise PermissionDeniedError("Users can only access their own account")
+
+    def rename(self, name: str) -> Self:
+        return replace(self, name=name)
+
+    def change_email(self, email: Email) -> Self:
+        return replace(self, email=email)
 ```
 
-`User` is frozen, so it is never changed in place. An update builds a new instance with the same `id`, and `__post_init__` checks the business rule again. The empty-name check is the template's only entity rule.
+`User` is frozen, so it is never changed in place. `rename` and `change_email` return a new instance with the same `id`, and `__post_init__` checks the business rule again. The entity owns two rules: a name cannot be blank, and only the owner may act on an account.
 
 ### Q: What are Ports and how do they work?
 
@@ -99,6 +120,17 @@ Use a unit of work when writes need to succeed or fail together.
 [CreateUserUsecase](../app/core/usecases/user/create_user.py) stages both
 writes inside `async with self.uow`. The context manager commits on success
 and rolls back on failure. A single read, like fetching one user, only needs a repository.
+
+### Q: Why does GetUserUsecase use the repository directly while writes use a Unit of Work?
+
+A unit of work exists to make several writes succeed or fail together. A read
+has nothing to commit or roll back, so
+[GetUserUsecase](../app/core/usecases/user/get_user.py) depends only on the
+narrow `UserRepo` port instead of the whole unit of work, so it has no outbox and no transaction to commit.
+The write use cases need the transaction boundary, and
+[CreateUserUsecase](../app/core/usecases/user/create_user.py) also needs the
+outbox in that same transaction. If a read later has to be consistent with a
+write, move it into a unit of work.
 
 ### Q: How does the transactional outbox work?
 
@@ -372,7 +404,7 @@ sequenceDiagram
     end
 ```
 
-The ownership rule lives in the use cases, not the router, so every entrypoint gets it. The check runs before any lookup, so a 403 never reveals whether another user's ID exists. Real services usually add roles or permissions on top, for example letting an admin manage any account.
+The ownership rule lives in `User.ensure_owned_by`, which the use cases call, not in the router, so every entrypoint gets it. The check runs before any lookup, so a 403 never reveals whether another user's ID exists. Real services usually add roles or permissions on top, for example letting an admin manage any account.
 
 **Important**: OAuth2 requires `username` field even when using email:
 
@@ -384,32 +416,41 @@ formData.append('password', password);
 
 ### Q: How is error handling structured?
 
-Domain exceptions are caught and transformed to HTTP responses in the API layer:
+Every domain error inherits from `DomainException`, and value validation
+errors share `InvalidValueError`. Missing resources derive from
+`NotFoundError` and state conflicts from `ConflictError`, so a new
+`OrderNotFoundError` needs no new mapping. The bases are named for the domain
+idea, not the status code. Use cases raise them and never mention HTTP.
+One exception handler in
+[extensions.py](../app/infra/api/extensions.py) maps each error to its status
+code, so routers need no `try`/`except`:
 
 ```python
 @router.post("", status_code=201)
 async def create(dto: CreateUserRequest, usecase: CreateUserUsecase) -> UserResponse:
-    try:
-        return await usecase.execute(dto)
-    except (InvalidUserError, InvalidEmailError) as e:
-        raise HTTPException(400, detail=str(e))
-    except UserAlreadyExistsError:
-        raise HTTPException(409, detail="User already exists")
+    return await usecase.execute(dto)
 ```
+
+| Domain error | HTTP status |
+|---|---|
+| `InvalidValueError` (invalid email, ID, password or user) | 400 |
+| `AuthenticationFailedError` | 401 |
+| `PermissionDeniedError` | 403 |
+| `NotFoundError` (`UserNotFoundError`) | 404 |
+| `ConflictError` (`UserAlreadyExistsError`) | 409 |
 
 ### Q: What's the testing strategy?
 
-- **Unit Tests**: Use `MagicMock` and `AsyncMock` to test use cases and adapters in isolation
+- **Unit Tests**: Test use cases against in-memory fakes of the ports ([tests/unit/fakes.py](../tests/unit/fakes.py)), which check behavior rather than calls
 - **Integration Tests**: Test the full stack against real Postgres and Kafka containers
 - **Coverage**: CI fails below 95%
 
 ```python
-@pytest.fixture
-def mock_user_repo():
-    repo = MagicMock()
-    repo.save = AsyncMock()
-    repo.get_by_email = AsyncMock(return_value=None)
-    return repo
+async def test_create_user_stores_the_hash_not_the_password(use_case, valid_dto, uow):
+    await use_case.execute(valid_dto)
+
+    saved = await uow.user_repo.get_by_email(Email("john@example.com"))
+    assert saved.password == PasswordHash("hashed:validpassword123")
 ```
 
 ### Q: Why use SQLModel with Alembic?

@@ -97,7 +97,7 @@ async def test_create_user_conflict(client, create_user_payload):
     response = await client.post(USERS, json=create_user_payload)
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "User already exists"}
+    assert response.json() == {"detail": "Already exists"}
 
 
 async def test_create_user_rejects_invalid_data(client, create_user_payload):

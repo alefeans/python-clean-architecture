@@ -1,17 +1,17 @@
+import logging
 from dataclasses import dataclass
 
 from app.core.dtos.event import Event
 from app.core.dtos.user import CreateUserRequest, UserCreated, UserResponse
 from app.core.entities.user import User
-from app.core.exceptions import InvalidUserError, UserAlreadyExistsError
+from app.core.exceptions import UserAlreadyExistsError
 from app.core.ports.crypto import Hasher
 from app.core.ports.user import UserUnitOfWork
-from app.core.value_objects.email import Email, InvalidEmailError
+from app.core.value_objects.email import Email
 from app.core.value_objects.id import ID
-from app.core.value_objects.password import InvalidPasswordError, Password
-from app.logger import setup_logger
+from app.core.value_objects.password import PasswordHash, PlainPassword
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -29,26 +29,21 @@ class CreateUserUsecase:
             UserResponse: The created user.
 
         Raises:
-            InvalidUserError: If the input data to create the user is invalid.
+            InvalidValueError: If the name, email or password is invalid.
             UserAlreadyExistsError: If a user with the same email already exists.
         """
-        try:
-            email, password = Email(dto.email), Password(dto.password)
-        except (InvalidEmailError, InvalidPasswordError) as e:
-            logger.warning("user_invalid", error=str(e))
-            raise InvalidUserError(str(e))
+        email, password = Email(dto.email), PlainPassword(dto.password)
 
         async with self.uow:
             if await self.uow.user_repo.get_by_email(email):
-                logger.warning("user_already_exists", email=email.value)
+                logger.warning("user_already_exists", extra={"email": email.value})
                 raise UserAlreadyExistsError(f"User with email {email.value} already exists")
 
-            hashed_password = self.hasher.hash(password.value)
             user = User(
                 id=ID.generate(),
                 name=dto.name,
                 email=email,
-                password=Password(hashed_password),
+                password=PasswordHash(self.hasher.hash(password.value)),
             )
 
             await self.uow.user_repo.save(user)

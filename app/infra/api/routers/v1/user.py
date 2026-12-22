@@ -1,15 +1,8 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from app.core.dtos.user import CreateUserRequest, UpdateUser, UserResponse
-from app.core.exceptions import (
-    InvalidUserError,
-    PermissionDeniedError,
-    UserAlreadyExistsError,
-    UserNotFoundError,
-)
-from app.core.value_objects.email import InvalidEmailError
 from app.infra.api.dependencies.auth import CurrentUser
 from app.infra.api.dependencies.usecases.user import (
     CreateUser as CreateUserUsecase,
@@ -30,10 +23,6 @@ UNAUTHORIZED = {"description": "Missing or invalid token"}
 FORBIDDEN = {"description": "Not your account"}
 
 
-def forbidden() -> HTTPException:
-    return HTTPException(status_code=403, detail="Not allowed to access this user")
-
-
 @router.post(
     "",
     status_code=201,
@@ -45,12 +34,7 @@ def forbidden() -> HTTPException:
     },
 )
 async def create(dto: CreateUserRequest, usecase: CreateUserUsecase) -> UserResponse:
-    try:
-        return await usecase.execute(dto)
-    except (InvalidUserError, InvalidEmailError) as e:
-        raise HTTPException(400, detail=str(e))
-    except UserAlreadyExistsError:
-        raise HTTPException(409, detail="User already exists")
+    return await usecase.execute(dto)
 
 
 @router.get(
@@ -66,12 +50,7 @@ async def create(dto: CreateUserRequest, usecase: CreateUserUsecase) -> UserResp
 async def get(
     user_id: UUID, current_user: CurrentUser, usecase: GetUserUsecase
 ) -> UserResponse:
-    try:
-        return await usecase.execute(str(user_id), current_user.id)
-    except PermissionDeniedError:
-        raise forbidden()
-    except UserNotFoundError:
-        raise HTTPException(status_code=404, detail="User not found")
+    return await usecase.execute(str(user_id), current_user.id)
 
 
 @router.delete(
@@ -86,12 +65,7 @@ async def get(
     },
 )
 async def delete(user_id: UUID, current_user: CurrentUser, usecase: DeleteUserUsecase) -> None:
-    try:
-        deleted = await usecase.execute(str(user_id), current_user.id)
-    except PermissionDeniedError:
-        raise forbidden()
-    if not deleted:
-        raise HTTPException(status_code=404, detail="User not found")
+    await usecase.execute(str(user_id), current_user.id)
 
 
 @router.patch(
@@ -108,11 +82,4 @@ async def delete(user_id: UUID, current_user: CurrentUser, usecase: DeleteUserUs
 async def patch(
     user_id: UUID, dto: UpdateUser, current_user: CurrentUser, usecase: UpdateUserUsecase
 ) -> UserResponse:
-    try:
-        return await usecase.execute(str(user_id), current_user.id, dto)
-    except PermissionDeniedError:
-        raise forbidden()
-    except UserNotFoundError:
-        raise HTTPException(status_code=404, detail="User not found")
-    except (InvalidUserError, InvalidEmailError) as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    return await usecase.execute(str(user_id), current_user.id, dto)

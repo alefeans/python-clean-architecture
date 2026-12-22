@@ -5,11 +5,23 @@ class DomainException(Exception):
     """Base exception for domain errors."""
 
 
-class UserNotFoundError(DomainException):
+class InvalidValueError(DomainException):
+    """Raised when a value does not satisfy its rules."""
+
+
+class NotFoundError(DomainException):
+    """Raised when a requested resource does not exist."""
+
+
+class ConflictError(DomainException):
+    """Raised when an operation conflicts with existing state."""
+
+
+class UserNotFoundError(NotFoundError):
     """Raised when a user is not found."""
 
 
-class UserAlreadyExistsError(DomainException):
+class UserAlreadyExistsError(ConflictError):
     """Raised when attempting to create a user that already exists."""
 
 
@@ -21,7 +33,7 @@ class PermissionDeniedError(DomainException):
     """Raised when a user acts on an account that is not their own."""
 
 
-class InvalidUserError(DomainException):
+class InvalidUserError(InvalidValueError):
     """Raised when user data is invalid."""
 
 

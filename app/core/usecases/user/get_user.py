@@ -1,12 +1,10 @@
 from dataclasses import dataclass
 
 from app.core.dtos.user import UserResponse
-from app.core.exceptions import PermissionDeniedError, UserNotFoundError
+from app.core.entities.user import User
+from app.core.exceptions import UserNotFoundError
 from app.core.ports.user import UserRepo
 from app.core.value_objects.id import ID
-from app.logger import setup_logger
-
-logger = setup_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -29,8 +27,7 @@ class GetUserUsecase:
             UserNotFoundError: If the user is not found.
         """
         id_value = ID.from_string(user_id)
-        if id_value != ID.from_string(actor_id):
-            raise PermissionDeniedError("Users can only access their own account")
+        User.ensure_owned_by(id_value, ID.from_string(actor_id))
 
         user = await self.user_repo.get_by_id(id_value)
         if not user:
