@@ -9,7 +9,7 @@
 ```
 app/
 ├── core/                    # Domain Layer - Business Logic
-│   ├── value_objects/       # Immutable domain primitives (Email, Password, ID)
+│   ├── value_objects/       # Immutable domain primitives (Email, PlainPassword, PasswordHash, ID)
 │   ├── entities/            # Domain entities with business rules
 │   ├── ports/               # Domain interfaces (Dependency Inversion)
 │   ├── exceptions.py        # Centralized domain exceptions
@@ -67,14 +67,25 @@ class User:  # Entity
     id: ID  # Unique identity
     name: str
     email: Email  # Value object
-    password: Password  # Value object
+    password: PasswordHash  # Value object
 
     def __post_init__(self):
         if not self.name or not self.name.strip():
             raise InvalidUserError("Name cannot be empty")
+
+    @staticmethod
+    def ensure_owned_by(user_id: ID, actor_id: ID) -> None:
+        if user_id != actor_id:
+            raise PermissionDeniedError("Users can only access their own account")
+
+    def rename(self, name: str) -> Self:
+        return replace(self, name=name)
+
+    def change_email(self, email: Email) -> Self:
+        return replace(self, email=email)
 ```
 
-`User` is frozen, so it is never changed in place. An update builds a new instance with the same `id`, and `__post_init__` checks the business rule again. The empty-name check is the template's only entity rule.
+`User` is frozen, so it is never changed in place. `rename` and `change_email` return a new instance with the same `id`, and `__post_init__` checks the business rule again. The entity owns two rules: a name cannot be blank, and only the owner may act on an account.
 
 ### Q: What are Ports and how do they work?
 
@@ -105,7 +116,7 @@ and rolls back on failure. A single read, like fetching one user, only needs a r
 A unit of work exists to make several writes succeed or fail together. A read
 has nothing to commit or roll back, so
 [GetUserUsecase](../app/core/usecases/user/get_user.py) depends only on the
-narrow `UserRepo` port. That port lets the use case read and nothing else.
+narrow `UserRepo` port instead of the whole unit of work, so it has no outbox and no transaction to commit.
 The write use cases need the transaction boundary, and
 [CreateUserUsecase](../app/core/usecases/user/create_user.py) also needs the
 outbox in that same transaction. If a read later has to be consistent with a
@@ -383,7 +394,7 @@ sequenceDiagram
     end
 ```
 
-The ownership rule lives in the use cases, not the router, so every entrypoint gets it. The check runs before any lookup, so a 403 never reveals whether another user's ID exists. Real services usually add roles or permissions on top, for example letting an admin manage any account.
+The ownership rule lives in `User.ensure_owned_by`, which the use cases call, not in the router, so every entrypoint gets it. The check runs before any lookup, so a 403 never reveals whether another user's ID exists. Real services usually add roles or permissions on top, for example letting an admin manage any account.
 
 **Important**: OAuth2 requires `username` field even when using email:
 

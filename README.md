@@ -44,13 +44,13 @@ This template provides a solid foundation that can be easily extended for any do
 - **Transactional Outbox**: Registration saves the user and a `user.created` event in one transaction. A relay publishes the event to Kafka for the welcome consumer
 - **Idempotent Consumer**: Records each event ID in the same transaction as its work, so the welcome consumer skips redelivered events
 - **Clean Architecture Structure**: Well-organized layers with clear boundaries
-- **Value Objects**: Email, Password, and ID (UUID-validated) value objects with validation
+- **Value Objects**: Email, PlainPassword, PasswordHash, and ID (UUID-validated) value objects with validation
 - **Repository Pattern**: Abstract interfaces with concrete implementations
 - **Unit of Work Pattern**: Transaction management across repositories
 - **Centralized Exception Handling**: Domain-specific exceptions for better error management
 - **Health Checks**: Separate liveness and readiness endpoints
 - **Kubernetes Manifests**: Kustomize base for the API and workers, plus a local overlay with PostgreSQL and Kafka
-- **Comprehensive Tests**: Unit tests using mocks and integration tests against real services
+- **Comprehensive Tests**: Unit tests using in-memory fakes and integration tests against real services
 - **Development Tools**: Hot reload, test watch mode, and pre-commit hooks
 
 Check the [FAQ](docs/FAQ.md) for the architecture and how each piece works.

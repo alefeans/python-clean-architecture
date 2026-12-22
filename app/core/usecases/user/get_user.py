@@ -14,8 +14,15 @@ class GetUserUsecase:
     async def execute(self, user_id: str, actor_id: str) -> UserResponse:
         """Gets a user by ID.
 
+        Args:
+            user_id: The ID of the user to get.
+            actor_id: The ID of the authenticated user making the request.
+
+        Returns:
+            UserResponse: The user data.
+
         Raises:
-            InvalidIDError: If an ID format is invalid.
+            InvalidIDError: If the user ID format is invalid.
             PermissionDeniedError: If the actor is not the user.
             UserNotFoundError: If the user is not found.
         """

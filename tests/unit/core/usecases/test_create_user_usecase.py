@@ -79,9 +79,18 @@ async def test_create_user_invalid_email(use_case, uow):
     assert uow.user_repo.users == {}
 
 
+class ExplodingHasher:
+    def hash(self, value: str) -> str:
+        raise AssertionError("an invalid password must be rejected before hashing")
+
+    def verify(self, value: str, hashed: str) -> bool:
+        raise AssertionError("not used")
+
+
 @pytest.mark.parametrize("password", ["", "short", "p" * 101])
-async def test_create_user_invalid_password(use_case, uow, password):
+async def test_create_user_invalid_password(uow, password):
     dto = CreateUserRequest(name="John Doe", email="john@example.com", password=password)
+    use_case = CreateUserUsecase(uow=uow, hasher=ExplodingHasher())
 
     with pytest.raises(InvalidPasswordError, match="Password size must be between 8 and 100"):
         await use_case.execute(dto)

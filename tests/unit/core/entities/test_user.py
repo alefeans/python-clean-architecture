@@ -45,7 +45,7 @@ def test_if_raises_when_name_is_blank(valid_data):
 
 def test_if_allows_the_owner(valid_data):
     user = User(**valid_data, id=ID.generate())
-    User.ensure_owned_by(user.id, user.id)
+    assert User.ensure_owned_by(user.id, user.id) is None
 
 
 def test_if_denies_another_actor(valid_data):

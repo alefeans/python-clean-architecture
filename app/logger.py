@@ -15,6 +15,12 @@ def add_trace_context(_: WrappedLogger, __: str, event_dict: EventDict) -> Event
     return event_dict
 
 
+def drop_color_message(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
+    """Uvicorn attaches a colored copy of the message that would duplicate it in JSON logs."""
+    event_dict.pop("color_message", None)
+    return event_dict
+
+
 def configure_logging(
     level: str, json_logs: bool, *, handler: logging.StreamHandler | None = None
 ) -> None:
@@ -45,7 +51,8 @@ def configure_logging(
         handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
-            foreign_pre_chain=shared, processors=[*final, renderer]
+            foreign_pre_chain=[*shared, structlog.stdlib.ExtraAdder(), drop_color_message],
+            processors=[*final, renderer],
         )
     )
 

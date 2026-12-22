@@ -58,14 +58,10 @@ async def test_authentication_failure_asks_for_a_bearer_token():
     assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
-async def test_unmapped_domain_error_hides_its_message():
+async def test_unmapped_domain_error_propagates_so_the_server_logs_it():
     async with client_raising(EventAlreadyProcessedError("secret")) as client:
-        response = await client.get("/")
-
-    assert (response.status_code, response.json()) == (
-        500,
-        {"detail": "Internal Server Error"},
-    )
+        with pytest.raises(EventAlreadyProcessedError):
+            await client.get("/")
 
 
 def test_every_domain_error_shares_the_base_class():

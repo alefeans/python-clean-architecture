@@ -37,5 +37,5 @@ class AuthenticateUserUsecase:
         if not user or not self.hasher.verify(password_str, user.password.value):
             raise AuthenticationFailedError("Invalid credentials")
 
-        logger.info("user_authenticated email=%s", email_str)
+        logger.info("user_authenticated", extra={"email": email_str})
         return UserResponse(id=str(user.id), name=user.name, email=user.email.value)
