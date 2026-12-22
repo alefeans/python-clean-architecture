@@ -9,10 +9,10 @@ from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
 from app.core.exceptions import EventAlreadyProcessedError
 from app.core.ports.notification import WelcomeNotifier
-from app.core.usecases.inbox import PruneProcessedEventsUsecase
-from app.core.usecases.user.handle_user_created import HandleUserCreatedUsecase
+from app.core.usecases.user.welcome_new_user import WelcomeNewUserUsecase
 from app.infra.db.models.inbox import ProcessedEvent
 from app.infra.db.unit_of_work.inbox import InboxUnitOfWork
+from app.infra.workers.welcome_consumer import prune_processed_events
 
 
 async def test_prune_removes_only_events_past_retention(client, app):
@@ -23,10 +23,7 @@ async def test_prune_removes_only_events_past_retention(client, app):
         session.add(ProcessedEvent(id=recent, processed_at=now - timedelta(days=6)))
         await session.commit()
 
-    usecase = PruneProcessedEventsUsecase(
-        InboxUnitOfWork(app.state.sessionmaker()), timedelta(days=7)
-    )
-    assert await usecase.execute() == 1
+    assert await prune_processed_events(app.state.sessionmaker) == 1
 
     async with app.state.sessionmaker() as session:
         remaining = (await session.exec(select(ProcessedEvent.id))).all()
@@ -50,7 +47,7 @@ async def test_failed_notification_leaves_no_record(client, app):
     notifier = Mock(spec_set=WelcomeNotifier)
     notifier.send.side_effect = OSError
     with pytest.raises(OSError):
-        await HandleUserCreatedUsecase(
+        await WelcomeNewUserUsecase(
             InboxUnitOfWork(app.state.sessionmaker()), notifier
         ).execute(created)
 

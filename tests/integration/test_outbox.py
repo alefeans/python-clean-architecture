@@ -5,18 +5,18 @@ from uuid import UUID
 import pytest
 from sqlmodel import select
 
-from app.core.exceptions import PublicationError
-from app.core.usecases.outbox import DispatchOutboxEventUsecase
 from app.infra.db.models.outbox import OutboxEvent
 from app.infra.db.models.user import User
 from app.infra.db.unit_of_work.outbox import OutboxUnitOfWork
 from app.infra.db.unit_of_work.user import UserUnitOfWork
+from app.infra.messaging.kafka import PublicationError
+from app.infra.workers.outbox_relay import dispatch_next
 
 USER = {"name": "Ada", "email": "ada@example.com", "password": "sample-pass"}
 
 
 async def dispatch_one(sessions, publisher):
-    return await DispatchOutboxEventUsecase(OutboxUnitOfWork(sessions()), publisher).execute()
+    return await dispatch_next(OutboxUnitOfWork(sessions()), publisher)
 
 
 async def pending(app):
@@ -101,7 +101,7 @@ async def test_commit_failure_after_ack_releases_lock_for_redelivery(client, app
         patch.object(uow, "commit", side_effect=RuntimeError("commit failed")),
         pytest.raises(RuntimeError, match="commit failed"),
     ):
-        await DispatchOutboxEventUsecase(uow, publisher).execute()
+        await dispatch_next(uow, publisher)
     delivered = await dispatch_one(sessions, publisher)
     assert delivered is not None
     assert [attempt.args[0] for attempt in publisher.publish.await_args_list] == [

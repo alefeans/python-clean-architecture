@@ -1,3 +1,3 @@
-from . import inbox, outbox, user
+from . import user
 
-__all__ = ["inbox", "outbox", "user"]
+__all__ = ["user"]

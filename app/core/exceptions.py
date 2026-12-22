@@ -39,7 +39,3 @@ class InvalidUserError(InvalidValueError):
 
 class EventAlreadyProcessedError(DomainException):
     """Raised when an event was already processed."""
-
-
-class PublicationError(DomainException):
-    """Message delivery could not be confirmed."""

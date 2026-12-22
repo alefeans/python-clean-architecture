@@ -11,7 +11,6 @@ from pydantic import TypeAdapter
 
 from app.config import Settings
 from app.core.dtos.event import Event
-from app.core.exceptions import PublicationError
 from app.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -25,6 +24,10 @@ RETRY_MULTIPLIER: Final = 2
 TOPIC_PARTITIONS: Final = 1
 TOPIC_REPLICATION_FACTOR: Final = 1
 TOPIC_RETENTION: Final = timedelta(days=7)
+
+
+class PublicationError(Exception):
+    """Message delivery could not be confirmed."""
 
 
 async def ensure_topic(settings: Settings, topic: str) -> None:

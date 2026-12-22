@@ -3,6 +3,7 @@ import logging
 import signal
 import sys
 from contextlib import suppress
+from datetime import UTC, datetime
 from typing import Final
 
 from aiokafka import AIOKafkaConsumer, TopicPartition
@@ -13,9 +14,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.config import Settings, get_settings
 from app.core.dtos.event import Event
 from app.core.dtos.user import UserCreated
-from app.core.usecases.inbox import PruneProcessedEventsUsecase
-from app.core.usecases.user.handle_user_created import HandleResult, HandleUserCreatedUsecase
+from app.core.usecases.user.welcome_new_user import WelcomeNewUserUsecase, WelcomeResult
 from app.infra.db import SessionMaker, create_sessionmaker
+from app.infra.db.repositories.inbox import ProcessedEventRepository
 from app.infra.db.unit_of_work.inbox import InboxUnitOfWork
 from app.infra.messaging.kafka import TOPIC_RETENTION, run_with_retry
 from app.infra.notifications.welcome import LoggingWelcomeNotifier
@@ -54,13 +55,13 @@ async def consume(settings: Settings, sessions: SessionMaker) -> None:
         await consumer.start()
         async for record in consumer:
             if (event := decode(record.value)) is None:
-                result = HandleResult.UNSUPPORTED
+                result = WelcomeResult.UNSUPPORTED
             else:
-                usecase = HandleUserCreatedUsecase(InboxUnitOfWork(sessions()), notifier)
+                usecase = WelcomeNewUserUsecase(InboxUnitOfWork(sessions()), notifier)
                 result = await usecase.execute(event)
-                if result == HandleResult.DUPLICATE:
+                if result == WelcomeResult.DUPLICATE:
                     logger.info("duplicate_event_skipped", event_id=str(event.id))
-            if result == HandleResult.UNSUPPORTED:
+            if result == WelcomeResult.UNSUPPORTED:
                 logger.warning(
                     "invalid_event",
                     topic=record.topic,
@@ -73,11 +74,17 @@ async def consume(settings: Settings, sessions: SessionMaker) -> None:
         await consumer.stop()
 
 
+async def prune_processed_events(sessions: SessionMaker) -> int:
+    """Forget events older than the topic retention, which Kafka can no longer redeliver."""
+    async with sessions() as session, session.begin():
+        cutoff = datetime.now(UTC) - TOPIC_RETENTION
+        return await ProcessedEventRepository(session).remove_older_than(cutoff)
+
+
 async def prune_periodically(sessions: SessionMaker) -> None:
     while True:
         try:
-            usecase = PruneProcessedEventsUsecase(InboxUnitOfWork(sessions()), TOPIC_RETENTION)
-            if removed := await usecase.execute():
+            if removed := await prune_processed_events(sessions):
                 logger.info("processed_events_pruned", count=removed)
         except (DBAPIError, OSError) as exc:
             logger.warning("prune_retry", error=type(exc).__name__)

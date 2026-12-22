@@ -13,9 +13,9 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.image import DockerImage
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
-from app.core.exceptions import PublicationError
 from app.infra.db.models.outbox import OutboxEvent
 from app.infra.messaging import kafka
+from app.infra.messaging.kafka import PublicationError
 from app.infra.workers import outbox_relay, welcome_consumer
 
 
