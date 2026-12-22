@@ -18,9 +18,17 @@ class UpdateUserUsecase:
     async def execute(self, user_id: str, actor_id: str, dto: UpdateUser) -> UserResponse:
         """Updates a user.
 
+        Args:
+            user_id: The ID of the user to update.
+            actor_id: The ID of the authenticated user making the request.
+            dto: The data to update the user with.
+
+        Returns:
+            UserResponse: The updated user data.
+
         Raises:
-            InvalidIDError: If an ID format is invalid.
-            InvalidValueError: If the new name or email is invalid.
+            InvalidIDError: If the user ID format is invalid.
+            InvalidEmailError: If the email format is invalid.
             PermissionDeniedError: If the actor is not the user.
             UserNotFoundError: If the user is not found.
         """
@@ -41,7 +49,7 @@ class UpdateUserUsecase:
             if not updated_user:
                 raise UserNotFoundError(f"User with ID {user_id} not found")
 
-            logger.info("user_updated user_id=%s", user_id)
+            logger.info("user_updated", extra={"user_id": user_id})
             return UserResponse(
                 id=str(updated_user.id),
                 name=updated_user.name,

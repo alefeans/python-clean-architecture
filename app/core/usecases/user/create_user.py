@@ -36,7 +36,7 @@ class CreateUserUsecase:
 
         async with self.uow:
             if await self.uow.user_repo.get_by_email(email):
-                logger.warning("user_already_exists email=%s", email.value)
+                logger.warning("user_already_exists", extra={"email": email.value})
                 raise UserAlreadyExistsError(f"User with email {email.value} already exists")
 
             user = User(
